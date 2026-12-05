@@ -1,0 +1,201 @@
+% =====================================================================
+% §2 Lucrări înrudite (P1) -- DRAFT, 5 dec 2026
+% Se include cu \input{sectiuni/02_related_work}. Fără preambul.
+% Pachete necesare în fișierul principal: todonotes (\todo), booktabs (tabelul cronologic),
+%   babel cu româna, amsmath.
+% Surse folosite: docs/refs.bib (toate cheile citate aici sunt în refs.bib; fostele chei candidate au fost mutate
+%   pe 5 dec 2026; verificare: docs/verificare_surse.md, inclusiv :107+),
+%   docs/literatura.md, docs/briefing/*.md, docs/cautare_lucrari.md.
+% Versiuni citite (paginile din comentarii sunt ale ACESTOR versiuni, nu ale celor publicate):
+%   jacobson1988 -> versiunea revizuită LBL, nov. 1988; smith2017 -> arXiv v6;
+%   jacobs1988   -> raportul tehnic COINS 87-117 (cheia jacobs1987tr); vogl1988 -> doar abstractul.
+% Notația raportului (docs/OVERLEAF_SCHITA.md): \eta = LR, \alpha = creșterea aditivă,
+%   \beta = factorul de scădere, \theta = pragul de congestie.
+% =====================================================================
+
+\section{Lucrări înrudite}
+\label{sec:related}
+
+\subsection{Congestion control în rețele}
+\label{sec:related:cc}
+
+Jacobson \cite{jacobson1988} pornește de la „congestion collapse”-ul din Internet din octombrie 1986, când debitul dintre LBL și UC Berkeley a scăzut de la 32~Kbps la 40~bps.\footnote{Am citit articolul lui Jacobson în versiunea revizuită de la LBL (noiembrie 1988, „very slightly revised”), articolul lui Smith \cite{smith2017} în versiunea arXiv v6, pentru Jacobs raportul tehnic COINS 87-117 \cite{jacobs1987tr}, care a precedat articolul din \emph{Neural Networks} \cite{jacobs1988}, pentru Vegas o copie de manuscris \cite{brakmo1995}, pentru CUBIC copia autorilor \cite{ha2008}, pentru BBR retipărirea din \emph{Communications of the ACM} 60(2), 2017 \cite{cardwell2016}, iar pentru Smith și Topin versiunea arXiv v3 \cite{smithtopin2019}. Orice trimitere la pagini din această secțiune se referă la aceste versiuni.}
+% sursa: docs/literatura.md, Jacobson (LBL p. 1)
+Articolul descrie algoritmii adăugați în TCP-ul din 4BSD, printre care slow-start și ajustarea dinamică a ferestrei de congestie.
+% sursa: docs/literatura.md, Jacobson (LBL p. 2)
+Semnalul de congestie este pierderea unui pachet: pierderile din cauza deteriorării sunt rare, deci un timeout indică aproape întotdeauna congestie, iar semnalul există deja în orice rețea, fără modificări \cite{jacobson1988}.
+% sursa: docs/literatura.md, Jacobson (LBL p. 8-9)
+La congestie fereastra scade multiplicativ ($W \leftarrow d\,W$, cu $d<1$), iar în rest crește aditiv ($W \leftarrow W + u$), cu constantele $d = 0.5$ și $u = 1$ \cite{jacobson1988}.
+% sursa: docs/literatura.md, Jacobson (LBL p. 9-10)
+Creșterea multiplicativă este respinsă explicit în articol, cu argumentul că ar produce oscilații mari și, în medie, un debit slab \cite{jacobson1988}.
+% sursa: docs/literatura.md, Jacobson (LBL p. 10): „This is a mistake. The result will oscillate wildly...”
+Justificarea pentru $d = 0.5$ este specifică rețelelor și informală (autorii o numesc „handwaving”): la pornire, slow-start garantează că jumătate din fereastra curentă a funcționat, iar în regim stabil o pierdere apare probabil pentru că a pornit o conexiune nouă, care, la o utilizare tipică de circa 50\%, înjumătățește probabil lățimea de bandă disponibilă \cite{jacobson1988}; pentru learning rate, factorul de scădere $\beta$ trebuie deci justificat separat.
+% sursa: Jacobson, versiunea LBL, Anexa D, pp. 22-23; docs/literatura.md (Jacobson); docs/verificare_surse.md:147 și tabelul din :368+ (rândul 32)
+Slow-start, care pornește de la o fereastră de un pachet și o crește exponențial, este tratat ca un algoritm separat, cu un alt obiectiv decât congestion avoidance \cite{jacobson1988}.
+% sursa: docs/literatura.md, Jacobson (LBL p. 4, p. 11)
+Într-o notă, Jacobson precizează că schema de la capetele conexiunii este preluată după schema lui Jain \cite{jacobson1988}.
+% sursa: docs/literatura.md, Jacobson (nota 7, LBL p. 9)
+
+Chiu și Jain \cite{chiujain1989} analizează problema în general, pentru schema de congestion avoidance recomandată în Digital Networking Architecture și în OSI Transport Class~4, nu pentru TCP.
+% sursa: docs/briefing/jacobs1988.md:38; docs/verificare_surse.md:222 (abstract p. 1)
+În modelul lor, $n$ utilizatori împart o resursă și primesc sincron un singur bit de feedback (supraîncărcat sau subîncărcat), iar fiecare își modifică sarcina cu un control liniar: $x \leftarrow a_I + b_I x$ la creștere și $x \leftarrow a_D + b_D x$ la scădere \cite{chiujain1989}.
+% sursa: docs/literatura.md, Chiu & Jain (p. 3-4)
+De aici rezultă patru politici de bază: MIMD, AIAD, AIMD și MIAD, evaluate după eficiență, echitate între utilizatori, distributivitate și convergență \cite{chiujain1989}.
+% sursa: docs/literatura.md, Chiu & Jain (§1.3-1.4, p. 4-5)
+În acest model, pentru controale liniare fără trunchiere (Propoziția~1), dintre cele patru politici doar AIMD converge la o stare eficientă și echitabilă: AIAD converge la eficiență, dar nu și la echitate, iar înmulțirea tuturor alocărilor cu același factor nu schimbă echitatea \cite{chiujain1989}.
+% sursa: docs/literatura.md, Chiu & Jain (Fig. 5-6, p. 7; ec. 6-7, p. 8; Propoziția 1, p. 9); docs/verificare_surse.md:158 (p. 6)
+Propoziția~1 a articolului cere, pentru convergența distribuită la eficiență și echitate, o scădere multiplicativă și o creștere cu o componentă aditivă \cite{chiujain1989}.
+% sursa: docs/literatura.md, Chiu & Jain (Propoziția 1, p. 9)
+Autorii descriu și un compromis: orice creștere a vitezei de convergență la eficiență („responsiveness”) mărește amplitudinea oscilațiilor, adică reduce „smoothness” și invers \cite{chiujain1989}.
+% sursa: docs/literatura.md, Chiu & Jain (§3.1, p. 12)
+Două limite contează pentru noi.
+Rezultatele de convergență privesc echitatea între mai mulți utilizatori, pe când noi controlăm un singur learning rate, deci doar criteriul de eficiență are un analog direct.
+Apoi, modelul presupune feedback sincron, fără întârziere, și lasă întârzierea și asincronismul ca probleme deschise \cite{chiujain1989}, iar semnalul nostru, calculat din loss-ul pe mini-batch, are în plus zgomot.
+% sursa: docs/literatura.md, Chiu & Jain (p. 3-5; §5.1, p. 13-14); proiectul: docs/PLAN.md §2
+
+Proiectul implementează și alte variante de congestion control, Reno și CUBIC, iar Vegas este planificat.
+% sursa: docs/PLAN.md (structura repo: „AIMD, MIMD, AIAD, Reno, CUBIC (+ Vegas)”); src/schedulers/congestion.py
+Algoritmii TCP standard pe care îi asociem cu Reno sunt specificați în RFC~5681 \cite{rfc5681}: în congestion avoidance fereastra crește aditiv, la o pierdere pragul \texttt{ssthresh} este setat la cel mult $\max(\mathit{FlightSize}/2,\, 2\cdot\mathit{SMSS})$, iar în fast recovery fereastra este setată temporar la $\texttt{ssthresh} + 3\cdot\mathit{SMSS}$ și apoi redusă la \texttt{ssthresh}.
+% sursa: docs/literatura.md + docs/briefing/cc_variante_1cycle_demsar.md (RFC 5681: ec. 3 și 4, p. 7; pașii 3 și 6 de fast recovery, p. 9-10)
+% Atenție: RFC 5681 NU folosește numele „Reno” pentru algoritm (numele apare doar în titlurile referințelor [FF96], p. 16,
+%   și, ca „NewReno”, [RFC3782], p. 17); asocierea „Reno” vine din Brakmo & Peterson (manuscris, p. 1: „the Reno distribution of BSD Unix”).
+TCP Vegas \cite{brakmo1995} folosește, pe lângă pierderi, un semnal bazat pe RTT: compară debitul așteptat, fereastra împărțită la cel mai mic RTT măsurat, cu debitul măsurat și crește fereastra liniar, o lasă neschimbată sau o scade liniar, după cum diferența este sub un prag inferior, între praguri sau peste un prag superior.
+% sursa: docs/literatura.md, Vegas (manuscris, p. 7; pragurile, numite α=1 și β=3 buffere în articol, p. 8) -- nu folosim α, β aici, pentru că în raport au alt sens
+% Versiune citită: manuscrisul de la cs.princeton.edu (22 pp.); corespondența cu paginile JSAC e NEVERIFICATĂ.
+CUBIC \cite{ha2008} reacționează tot la pierderi, la care reduce fereastra la 80\% din valoarea ei, dar o crește după o funcție cubică de timpul scurs de la ultima reducere, cu un platou în jurul ferestrei de la ultima pierdere, astfel încât creșterea nu depinde de RTT.
+% sursa: docs/literatura.md, CUBIC (copia autorilor: ec. 1-2, p. 4; Alg. 1, p. 4: cwnd <- cwnd*(1-β), β = 0.2; p. 5: „We set β to 0.2”; p. 2: „depends only on the real time between two consecutive congestion events”)
+% Versiune citită: copia autorilor (11 pp.); corespondența cu paginile ACM SIGOPS OSR e NEVERIFICATĂ.
+BBR \cite{cardwell2016} nu folosește pierderea ca semnal de congestie: estimează lățimea de bandă a bottleneck-ului (maximul ratei de livrare pe o fereastră de obicei de 6–10 RTT-uri) și timpul de propagare dus-întors (minimul RTT pe o fereastră de obicei de zeci de secunde până la minute) și controlează în principal rata de transmisie (\emph{pacing rate}), limitând datele în tranzit la un multiplu mic al produsului celor două mărimi.
+% sursa: docs/literatura.md, BBR (retipărirea CACM 60(2), 2017: p. 58, p. 59, p. 61; p. 64: „not using loss as a congestion indicator”)
+% Versiune citită: retipărirea din Communications of the ACM 60(2):58-66, 2017, NU versiunea din ACM Queue 14(5).
+În lectura noastră, dintre aceste variante Reno și CUBIC reacționează, ca schedulerele noastre, la un semnal de eșec, în timp ce Vegas folosește, pe lângă pierderi, și măsurători ale RTT-ului, iar BBR se bazează numai pe un model măsurat al căii, fără să folosească pierderea ca semnal; pentru aceste măsurători nu avem un analog direct în antrenare.
+% Interpretarea noastră, pe baza propozițiilor citate mai sus (fără sursă separată).
+
+\subsection{Programarea și adaptarea learning rate-ului}
+\label{sec:related:lr}
+
+La sfârșitul anilor 1980 existau deja reguli care modifică learning rate-ul $\eta$ în timpul antrenării \cite{vogl1988,jacobs1988,battiti1989}.
+Vogl et al.\ \cite{vogl1988} propun, pentru back-propagation, actualizarea după tot setul de exemple, un $\eta$ modificat dinamic astfel încât algoritmul să folosească o valoare aproape optimă și anularea momentum-ului atunci când un pas nu reduce eroarea totală.
+% sursa: docs/literatura.md, Vogl (DOAR abstractul); factorii de creștere/scădere NU apar în abstract
+Battiti \cite{battiti1989} descrie regula numită „bold driver”: după fiecare modificare a ponderilor, dacă eroarea a scăzut, $\eta$ se înmulțește cu $\rho \approx 1.1$, iar dacă a crescut, $\eta$ se înmulțește cu $\sigma \approx 0.5$, pasul se anulează și se reîncearcă.
+% sursa: docs/literatura.md, Battiti (§2, p. 333)
+Battiti atribuie strategia lui Lapedes și Farber și lui Vogl et al.\ \cite{battiti1989}.
+% sursa: docs/literatura.md, Battiti (p. 333, ref. [7,16] la p. 341)
+% NEVERIFICAT: cine a introdus numele „bold driver” (Battiti îl folosește, dar nu spune că l-a inventat; textele complete Vogl și Lapedes & Farber nu au fost accesate). Nu scrieți „Vogl a propus bold driver”.
+El preferă creșterea exponențială celei liniare tocmai pentru că de regulă provoacă, după un număr limitat de pași, un „accident”, presupunând că valoarea potrivită a lui $\eta$ crește mai încet; accidentul îl consideră productiv, deoarece readuce $\eta$ la o valoare potrivită suprafeței locale \cite{battiti1989}.
+% sursa: docs/literatura.md, Battiti (p. 333)
+Battiti scrie că are multe indicii („many indications”) că performanța este apropiată de cea a unui $\eta$ fix optimizat și de obicei mai bună, că $\rho$ și $\sigma$ pot fi fixați o dată pentru totdeauna și că performanța nu depinde critic de alegerea lor, cu condiția respectării ghidurilor euristice date \cite{battiti1989}.
+% sursa: docs/literatura.md, Battiti (p. 334): „close and usually better than”; „provided that the heuristic guidelines given above are respected”
+Bold driver are forma MIMD (creștere și scădere multiplicative), dar diferă de schedulerele noastre în două puncte: anulează pasul care a crescut eroarea și folosește gradientul pe tot setul de date, în timp ce noi doar modificăm $\eta$ și lucrăm pe mini-batch-uri.
+% sursa: docs/literatura.md, Battiti (p. 333); proiectul: docs/PLAN.md §1 (interfața on_batch_end)
+
+Jacobs \cite{jacobs1987tr,jacobs1988} formulează patru euristici: fiecare parametru are propriul learning rate, learning rate-urile variază în timp, un learning rate crește când derivata își păstrează semnul mai mulți pași la rând și scade când semnul alternează.
+% sursa: docs/literatura.md, Jacobs (§6, p. 8-9 din raportul tehnic COINS 87-117)
+% Textul citit e raportul tehnic precursor (jacobs1987tr), NU articolul din Neural Networks.
+Regula delta-bar-delta care le implementează adaugă o constantă $\kappa$ la learning rate-ul unei ponderi când derivata curentă are același semn ca media exponențială a derivatelor anterioare și îl înmulțește cu $(1-\phi)$ când semnele sunt opuse; în cuvintele autorului, regula crește learning rate-urile liniar și le scade exponențial \cite{jacobs1988,jacobs1987tr}.
+% sursa: docs/literatura.md, Jacobs (§11, ec. 4, p. 15 din TR): „increments learning rates linearly, but decrements them exponentially”
+Aceasta este forma AIMD, aplicată însă per pondere și declanșată de concordanța semnului gradientului, nu de o creștere a loss-ului.
+
+Smith \cite{smith2017} propune cyclical learning rates (CLR): $\eta$ urcă și coboară periodic între \texttt{base\_lr} și \texttt{max\_lr}, cu o fereastră triunghiulară, aleasă de autor pentru că este cea mai simplă, alte forme (Welch, Hann) dând rezultate echivalente.
+% sursa: docs/literatura.md, Smith (§3.1, p. 2-3, arXiv v6)
+Tot acolo apare LR range test-ul (o rulare scurtă în care $\eta$ crește liniar, din care se citesc limitele), pe care îl vom folosi pentru $\eta_{\max}$.
+% sursa: docs/literatura.md, Smith (§3.3, p. 3-4, arXiv v6); proiectul: docs/PLAN.md §4
+Autorul afirmă că metoda „practically eliminates the need to tune the learning rate” și, comparând cu o politică ce doar scade $\eta$, consideră rezultatul o dovadă că atât creșterea, cât și scăderea sunt esențiale pentru beneficiile CLR \cite{smith2017}.
+% sursa: docs/literatura.md, Smith (§1, p. 1; p. 5, arXiv v6)
+Spre deosebire de AIMD, CLR este un program fixat în timp, care nu reacționează la loss.
+
+Loshchilov și Hutter \cite{loshchilov2017} scad $\eta$ după un cosinus de la $\eta_{\max}$ la $\eta_{\min}$ în fiecare perioadă și fac restarturi „warm”: $\eta$ revine la $\eta_{\max}$, dar ponderile se păstrează.
+% sursa: docs/literatura.md, SGDR (ec. 5 și §3, p. 4, arXiv v5)
+Pe CIFAR-10 și CIFAR-100, autorii raportează rezultate comparabile sau mai bune decât programul standard, cu de 2--4 ori mai puține epoci \cite{loshchilov2017}.
+% sursa: docs/literatura.md, SGDR (p. 2; §4.2, p. 6)
+Ei sugerează, ca interpretare posibilă și nu ca rezultat demonstrat, că parcurgerea valorilor de la $\eta$ inițial până la 0 ar putea reduce problema alegerii learning rate-ului inițial \cite{loshchilov2017}; aceasta este o ipoteză apropiată de a doua întrebare a proiectului.
+% sursa: docs/literatura.md, SGDR (§4.5, p. 9: „An interpretation of this might be...”; p. 11: „might also reduce”)
+Restarturile SGDR sunt declanșate de ceas; autorii menționează însă o schemă din optimizare care face restart ori de câte ori funcția obiectiv crește, adică pe baza unui semnal \cite{loshchilov2017}.
+% sursa: docs/literatura.md, SGDR (§2.2, p. 3; schema O'Donoghue & Candès, citată de SGDR, necitită de noi)
+
+Alte direcții sunt warmup-ul pentru antrenarea cu mini-batch-uri mari \cite{goyal2017} și adaptarea online a learning rate-ului prin hypergradient descent \cite{baydin2018}.
+% sursa: titluri + abstractele arXiv 1706.02677 („develop a new warmup scheme”) și 1703.04782 (verificate 5 dec, docs/verificare_surse.md:368+, rândul 103)
+Smith și Topin \cite{smithtopin2019} studiază antrenarea foarte rapidă cu learning rate-uri mari („super-convergence”) și definesc politica 1cycle ca o modificare a CLR: un singur ciclu (în care, ca în CLR, $\eta$ crește și apoi scade liniar), mai scurt decât numărul total de iterații, după care learning rate-ul scade cu câteva ordine de mărime sub valoarea inițială pentru iterațiile rămase. Baseline-ul nostru OneCycle va folosi implementarea \texttt{OneCycleLR} din PyTorch (plan, P3: \texttt{docs/P3\_pipeline\_baseline.md:87}), care urmează aceeași idee, dar ai cărei parametri impliciți diferă (anelare cosinus, LR inițial $\eta_{\max}/25$, momentum ciclat invers față de LR).
+% sursa: https://docs.pytorch.org/docs/2.15/generated/torch.optim.lr_scheduler.OneCycleLR.html (anneal_strategy='cos', div_factor=25.0, momentum ciclat invers); docs/P3_pipeline_baseline.md:87; docs/verificare_surse.md:687+
+\todo{DECIZIE P3: parametrii OneCycleLR (implicit: cos, div\_factor=25, pct\_start=0.3; alternativ: anneal\_strategy='linear', div\_factor 3--4, three\_phase=True, ca la Smith \& Topin) -- de declarat în raport.}
+% sursa: docs/literatura.md, Smith & Topin (arXiv v3, §3, p. 3): „always use one cycle that is smaller than the total number of iterations/epochs and allow the learning rate to decrease several orders of magnitude less than the initial learning rate for the remaining iterations”; ciclul CLR liniar, p. 3
+% NU descriem direcția momentum-ului ciclic și nici o fază „annihilation”: nu apar în v3 (docs/verificare_surse.md:552+, r. 271, 274).
+Limita maximă a ciclului este valoarea de la vârful curbei din LR range test, iar limita minimă este maximul împărțit la 3 sau 4 \cite{smithtopin2019}.
+% sursa: docs/literatura.md, Smith & Topin (arXiv v3, p. 3: „The learning rate at this peak is the largest value ... dividing the maximum by a factor of 3 or 4”)
+În această versiune vârful este cel al acurateței pe test \cite{smithtopin2019}, în timp ce în Smith (2017) maximul este punctul în care creșterea acurateței încetinește, devine „ragged” sau acuratețea începe să scadă \cite{smith2017}.
+% sursa: docs/literatura.md, Smith & Topin (Fig. 2a, p. 3) vs Smith 2017 (arXiv v6, p. 3-4: „slows, becomes ragged, or starts to fall”)
+\todo{DECIZIE: criteriul pentru max\_lr în LR range test — vârful acurateței pe test (Smith \& Topin) sau punctul unde acuratețea „becomes ragged / starts to fall” (Smith 2017); de stabilit cu P4 (lr\_range\_test.py)}
+
+\subsection{Arheologia ideii}
+\label{sec:related:istoric}
+
+Tabelul~\ref{tab:cronologie} pune lucrările de mai sus în ordine cronologică.
+Între 1987 și 1989, comunitatea de rețele și cea de rețele neuronale au publicat reguli cu aceeași formă: creștere aditivă și scădere multiplicativă la Jacobs \cite{jacobs1987tr,jacobs1988}, la Jacobson \cite{jacobson1988} și în analiza lui Chiu și Jain \cite{chiujain1989}, respectiv creștere și scădere multiplicative la bold driver \cite{battiti1989}. Fiecare regulă este declanșată de un semnal binar: pierderea unui pachet la Jacobson, bitul de supraîncărcare la Chiu și Jain, schimbarea semnului derivatei la Jacobs și creșterea erorii la bold driver.
+Bibliografia raportului tehnic al lui Jacobs nu citează nicio lucrare de rețele de calculatoare \cite{jacobs1987tr}; acest lucru este compatibil cu o apariție independentă a formei AIMD în cele două comunități, dar nu o dovedește, așa că o prezentăm ca deducție.
+% sursa: docs/briefing/jacobs1988.md:38 (bibliografia TR, p. 30-31); docs/verificare_surse.md:339
+Cele două comunități au ajuns la verdicte opuse despre creșterea multiplicativă: Jacobson o respinge pentru ferestrele TCP \cite{jacobson1988}, în timp ce Battiti o preferă pentru learning rate tocmai pentru „accidentele” pe care le produce \cite{battiti1989}.
+% sursa: docs/briefing/vogl1988_battiti1989.md (punctul 3); docs/literatura.md (Jacobson p. 10; Battiti p. 333)
+În interpretarea noastră, teoria lui Chiu și Jain nu decide singură această dispută pentru un singur learning rate, deoarece argumentul ei împotriva MIMD privește echitatea între utilizatori \cite{chiujain1989}; ablațiile MIMD și AIAD din proiect testează empiric întrebarea.
+% sursa: Chiu & Jain, ec. 7-9 p. 8 (MIMD: c = 0, eșuează doar la echitate) și Propoziția 1 p. 9; docs/literatura.md (Chiu & Jain); docs/verificare_surse.md:368+ (rândul 116). Interpretarea e a noastră.
+Cohen et al.\ arată empiric că, la gradient descent full-batch, valoarea proprie maximă a Hessianului loss-ului rămâne de regulă chiar peste $2/\eta$ („edge of stability”) \cite{cohen2021}; nu am verificat dacă rezultatul se transferă la SGD pe mini-batch.
+% sursa: abstractul arXiv 2103.00065 (verificat de citation-verifier, docs/verificare_surse.md:368+, rândul 117)
+
+\begin{table}[t]
+  \centering
+  \small
+  \caption{Cronologie: congestion control și adaptarea learning rate-ului. Anii sunt cei din \texttt{refs.bib}.}
+  \label{tab:cronologie}
+  % sursa: anii din docs/refs.bib (jacobs1987tr: nov. 1987)
+  \begin{tabular}{@{}lll@{}}
+    \toprule
+    An & Rețele de calculatoare & Rețele neuronale / optimizare \\
+    \midrule
+    1987--88 & & Jacobs, delta-bar-delta \cite{jacobs1987tr,jacobs1988} \\
+    1988 & Jacobson, AIMD în TCP \cite{jacobson1988} & Vogl et al.\ \cite{vogl1988} \\
+    1989 & Chiu \& Jain \cite{chiujain1989} & Battiti, bold driver \cite{battiti1989} \\
+    1995 & TCP Vegas \cite{brakmo1995} & \\
+    2008 & CUBIC \cite{ha2008} & \\
+    2016 & BBR \cite{cardwell2016} & \\
+    2017 & & CLR \cite{smith2017}, SGDR \cite{loshchilov2017}, warmup \cite{goyal2017} \\
+    2018 & & hypergradient descent \cite{baydin2018} \\
+    2019 & & super-convergence \cite{smithtopin2019} \\
+    2021 & & edge of stability \cite{cohen2021} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+% Interpretarea tabelului (în text, mai sus): aceeași formă de regulă apare în ambele coloane în 1987-1989; apoi
+% comunitățile evoluează separat (variante TCP în stânga, programe de LR în dreapta).
+% Notă: Vegas are și o versiune SIGCOMM '94 (comentariul din refs.bib); anul din tabel e al articolului citat (1995).
+
+\subsection{Ce lipsește și unde intervine proiectul}
+\label{sec:related:gap}
+
+Am căutat lucrări care ajustează learning rate-ul la antrenarea rețelelor neuronale cu AIMD sau cu alt algoritm de congestion control din TCP, pe arXiv, Semantic Scholar (6 din 7 interogări au primit răspuns), OpenAlex (căutare de frază, căutare de relevanță și urmărirea citărilor lui Chiu și Jain, Jacobson, Vogl et al. și Smith, plus o interogare combinată care include Jacobs; două interogări OpenAlex au eșuat din cauza limitei de rată) și printr-o căutare web generală.
+% sursa: docs/cautare_lucrari.md §1, §2, §5.1-5.6, §5.8 (căutări din 5 dec 2026)
+În aceste surse nu am găsit nicio astfel de lucrare.
+Google Scholar nu a fost căutat încă, deoarece blochează accesul automat; căutarea lui urmează să fie făcută manual.
+% sursa: docs/cautare_lucrari.md §1 (Google Scholar: refuzat / necăutat), §6
+Rezultatul nu arată că o astfel de lucrare nu există: acoperirea citărilor în OpenAlex pentru articolele din 1988--1989 este incompletă, iar căutările de frază exactă nu prind formulările alternative.
+% sursa: docs/cautare_lucrari.md §2.1 (nota), §5.4 (limita)
+\todo{actualizare după căutarea manuală Google Scholar (interogările din docs/cautare\_lucrari.md §6) și după interogarea S7 pe Semantic Scholar, rămasă fără răspuns.}
+
+Dintre rezultatele care leagă congestion control de învățarea automată, cele mai multe merg în direcția inversă, adică folosesc învățarea automată pentru congestion control.
+% sursa: docs/cautare_lucrari.md §2.1 #17, §5.2 O4, §5.3 R1, §5.4 C4, §2.2 W2
+Cele mai apropiate lucrări găsite folosesc AIMD sau un learning rate reactiv în alte roluri.
+DCP \cite{buratto2026dcp} tratează vârfurile erorii de clasificare drept congestie și folosește AIMD pentru a controla frecvența reantrenării unui model, nu learning rate-ul.
+% sursa: docs/verificare_surse.md:245 (abstractul DCP)
+În mecanismul de taxe EIP-1559 al Ethereum, Reijsbergen et al.\ \cite{reijsbergen2021} propun ca „learning rate”-ul regulii de ajustare a taxei să varieze după o schemă AIMD, iar Leonardos et al.\ \cite{leonardos2026eip1559} studiază dinamica acestui mecanism; acolo nu se antrenează o rețea neuronală.
+% sursa: docs/verificare_surse.md:59 (abstract 2110.04753), :246 (abstract Leonardos et al. 2026)
+SALeRA \cite{schoenauer2017salera} crește sau scade learning rate-ul SGD după un test statistic și detectează exploziile loss-ului cu un test de change-point, după care înjumătățește learning rate-ul, fără referire la TCP în abstract.
+% sursa: docs/cautare_lucrari.md §5.7; docs/verificare_surse.md:248 („upon its triggering the learning rate is instantly halved”)
+Bold driver a fost reluat în deep learning sub forma „adaptive bold driver”, combinat cu momentum \cite{li2019abd}, iar DALU ajustează learning rate-ul după fiecare epocă în funcție de acuratețea pe train, în antrenarea distribuită \cite{zhu2021dalu}.
+% sursa: docs/verificare_surse.md:247, :250 (abstractele din OpenAlex)
+În sens invers, MLCC modifică algoritmi de congestion control (Reno, CUBIC, DCQCN) pentru traficul joburilor de antrenare din clusterele de GPU \cite{zabreyko2024mlcc}, iar Suen și Navlakha formulează reguli de plasticitate sinaptică drept control al fluxului în rețele \cite{suen2017}.
+% sursa: docs/verificare_surse.md:251, :249; docs/cautare_lucrari.md §5.7
+
+Proiectul se plasează în acest gol, în limita căutării de mai sus.
+Folosim un singur learning rate global, controlat de un semnal derivat din loss-ul pe mini-batch (un salt peste media exponențială a loss-ului sau un loss nefinit), și comparăm (în rulările CIFAR planificate) cu cinci baseline-uri clasice (constant, step, cosine, OneCycle, ReduceLROnPlateau) trei dintre politicile lui Chiu și Jain (AIMD, MIMD, AIAD), plus Reno și CUBIC.
+% sursa: docs/PLAN.md §2 (semnalul), structura repo (congestion.py, baseline.py); docs/briefing/chiujain1989.md (MIAD nu e implementat)
+Spre deosebire de bold driver, nu anulăm pași, iar spre deosebire de delta-bar-delta, nu avem câte un learning rate pentru fiecare pondere.
+În lucrările pe care le-am citit, legătura cu learning rate-ul inițial apare ca afirmație sau ca interpretare a autorilor \cite{smith2017,loshchilov2017}; noi o măsurăm direct, pe o grilă de cinci valori ale lui lr0.
+% sursa: docs/PLAN.md §4 (lr0 ∈ {1e-4, 1e-3, 1e-2, 1e-1, 1})
