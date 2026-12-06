@@ -42,45 +42,44 @@
 ### 2.1. `mteb/tweet_sentiment_extraction` (Tweet Sentiment Extraction)
 
 * **Cine a adunat datele si de unde provin:**
-  * Setul provine din competitia Kaggle *Tweet Sentiment Extraction* (organizata in aprilie–iunie 2020), care la randul ei a extras mesajele Twitter si adnotarile din platforma **Figure Eight – Data for Everyone** (fosta CrowdFlower).
+  * Setul provine din competitia Kaggle *Tweet Sentiment Extraction* (organizata in anul 2020), care a preluat mesajele Twitter si etichetele dintr-un set public al platformei Figure Eight (fosta CrowdFlower).
 * **Cum s-a realizat etichetarea:**
-  * Annotatori umani (crowdworkers pe platforma Figure Eight) au etichetat fiecare tweet la nivel global in una dintre cele 3 categorii de sentiment (`negative`, `neutral`, `positive`) si au selectat secventa exacta de cuvinte (`selected_text`) care justifica eticheta atribuita. In varianta MTEB se pastreaza doar textul integral al tweet-ului (`text`) si eticheta globala de sentiment (`label`: `0 = negative`, `1 = neutral`, `2 = positive`).
+  * Utilizatori platiti de pe platforma Figure Eight au citit fiecare tweet si l-au incadrat intr-una din cele 3 clase (`negative`, `neutral`, `positive`), marcand si cuvintele cheie care arata acel sentiment. In varianta MTEB se pastreaza doar tweet-ul intreg (`text`) si eticheta finala (`0 = negative`, `1 = neutral`, `2 = positive`).
 * **Lucrarea / sursa in care au aparut:**
-  * Competitia Kaggle *Tweet Sentiment Extraction* (2020) si integrarea in benchmark-ul MTEB de catre Muennighoff et al. (EACL 2023).
+  * Competitia Kaggle *Tweet Sentiment Extraction* (2020), iar ulterior setul a fost inclus in benchmark-ul MTEB de catre Muennighoff et al. (2023).
 * **Dimensiuni si distributia claselor (versiunea MTEB):**
-  * **Train:** 26.732 exemple | **Test:** 3.432 exemple (fata de setul brut Kaggle de 27.481 / 3.534, versiunea MTEB elimina exemplele cu valori lipsa/problematice).
-  * **Echilibru:** Distributie usor neuniforma pe 3 clase (~40% `neutral`, ~31% `positive`, ~28% `negative`), fara texte goale.
+  * `train`: 26.732 exemple si `test`: 3.432 exemple (fata de setul brut Kaggle de 27.481 / 3.534, versiunea MTEB elimina exemplele cu valori lipsa/problematice).
+  * **Echilibru:** Distributie usor neuniforma pe 3 clase (~40% `neutral`, ~31% `positive`, ~28% `negative`), fara texte goale sau duplicate exacte.
   * **Lungimea textelor:** Medie ~13 cuvinte; **0%** dintre texte depasesc limita de 256 de tokeni a modelului de embedding.
 
 ---
 
-### 2.2. `mteb/imdb` (Large Movie Review Dataset)
+### 2.2. `mteb/imdb` (IMDB)
 
 * **Cine a adunat datele si de unde provin:**
   * Datele au fost colectate de **Andrew L. Maas, Raymond E. Daly, Peter T. Pham, Dan Huang, Andrew Y. Ng si Christopher Potts** (Universitatea Stanford) direct din arhiva publica de recenzii de filme a platformei **IMDb (Internet Movie Database)**, limitand colectarea la cel mult 30 de recenzii per film pentru a evita corelatiile puternice pe acelasi film.
 * **Cum s-a realizat etichetarea:**
-  * Etichetarea a fost derivata automat (distant supervision) din nota numerica acordata de utilizator pe scara de la 1 la 10:
+  * Etichetele au fost luate automat din nota (de la 1 la 10) data de utilizator pe IMDb:
     * **Recenzie negativa (`0 = negative`):** scor $\le 4$ din 10;
     * **Recenzie pozitiva (`1 = positive`):** scor $\ge 7$ din 10;
-    * Recenziile neutre (scor 5 sau 6) au fost excluse din seturile etichetate pentru a pastra doar cazurile puternic polarizate.
+    * Recenziile neutre (scor 5 sau 6) au fost excluse din seturile etichetate pentru a pastra doar pareri clare.
 * **Lucrarea in care au aparut:**
   * Andrew L. Maas, Raymond E. Daly, Peter T. Pham, Dan Huang, Andrew Y. Ng, & Christopher Potts (2011). *"Learning Word Vectors for Sentiment Analysis"*, Proceedings of the 49th Annual Meeting of the Association for Computational Linguistics (ACL-HLT 2011), pp. 142–150.
 * **Dimensiuni si distributia claselor (versiunea MTEB):**
-  * Setul original Maas et al. (2011) contine 25.000 recenzii in `train` si 25.000 in `test` (plus 50.000 recenzii neetichetate). Versiunea curatata **`mteb/imdb`** elimina duplicatele exacte si contine **24.904** exemple in `train` si **24.678** in `test`.
-  * **Echilibru:** Perfect echilibrat (~50% `negative`, ~50% `positive`).
-  * **Lungimea textelor si limitarea modelului de embedding:** Medie ~234 cuvinte (cu recenzii ce depasesc 1.000 de cuvinte). Deoarece modelul de embedding folosit (`sentence-transformers/all-MiniLM-L6-v2`) are o fereastra maxima de **256 tokeni**, aproximativ **52%** dintre recenziile IMDB sunt trunchiate (se pastreaza doar inceputul recenziei), ceea ce reprezinta o limitare structurala a reprezentarii prin embedding-uri fixe.
+  * Setul original (Maas et al. - 2011) avea 25.000 de recenzii in `train` si 25.000 in `test`. Versiunea curatata **`mteb/imdb`** elimina duplicatele si are **24.904** recenzii in `train` si **24.678** in `test`.
+  * **Echilibru:** Este perfect echilibrat (50% `negative`, 50% `positive`).
+  * **Lungimea textelor si limitarea modelului de embedding:** Medie ~234 cuvinte (cu lungimi maxime de peste 2200 de cuvinte). Deoarece modelul de embedding folosit (`sentence-transformers/all-MiniLM-L6-v2`) are o fereastra maxima de **256 tokeni**, aproximativ **~44%** dintre recenziile IMDB sunt trunchiate la final, ceea ce reprezinta o limitare structurala a reprezentarii prin embedding-uri fixe.
 
 ---
 
 ### 2.3. Cum foloseste MTEB aceste seturi de date
 
-* **Sarcina (Task):** Ambele seturi fac parte din categoria **Classification** a benchmark-ului **MTEB** (Muennighoff et al., *EACL 2023*).
-* **Protocolul oficial de evaluare MTEB:**
-  1. Textele din `train` si `test` sunt trecute printr-un model de embedding inghetat (*frozen*), obtinandu-se cate un vector dens de dimensiune fixa (de ex. 384 dimensiuni pentru `all-MiniLM-L6-v2`).
-  2. Peste embedding-urile din `train` se antreneaza un clasificator liniar (**Logistic Regression**, cu maxim 100 de iteratii).
+* **In benchmark-ul oficial MTEB (Muennighoff et al., 2023):**
+  1. Fiecare text din `train` si `test` este transformat intr-un vector numeric (ex. 384 dimensiuni pentru all-MiniLM-L6-v2) folosind un model pre-antrenat, fara a modifica modelul.
+  2. Peste embedding-urile din `train` se antreneaza un clasificator liniar (**Logistic Regression**).
   3. Performanta este raportata pe setul `test` folosind **Accuracy** ca metrica principala (si F1 macro ca metrica secundara).
 * **Adaptarea in proiectul nostru:**
   * Pasul 1 (extragerea embedding-urilor cu `sentence-transformers/all-MiniLM-L6-v2`) ramane identic cu protocolul MTEB.
-  * Pentru pasul 2, in loc de Logistic Regression cu L-BFGS, antrenam un clasificator neuronal (MLP / strat liniar) cu PyTorch folosind acelasi splitter determinist (`split_seed=12345`) pentru a obtine `train / val / test` si pentru a compara schedulerele de learning rate.
+  * Pentru pasul 2, in loc de Logistic Regression, antrenam un clasificator neuronal cu PyTorch folosind acelasi splitter determinist (`split_seed=12345`) pentru a obtine `train / val / test` si pentru a **compara schedulerele de learning rate**.
 
 ---
