@@ -83,3 +83,20 @@
   * Pentru pasul 2, in loc de Logistic Regression, antrenam un clasificator neuronal cu PyTorch folosind acelasi splitter determinist (`split_seed=12345`) pentru a obtine `train / val / test` si pentru a **compara schedulerele de learning rate**.
 
 ---
+
+### 2.4. Embedding-uri precalculate (`all-MiniLM-L6-v2`)
+* **Link Google Drive:** [embedding-urile (.npy + info.json)] -> https://drive.google.com/file/d/1on9jKvre3knJffrWxtBWWZq1GR8E11Di/view?usp=drive_link
+* **Structura:** Contine folderele `tweet_sentiment_extraction/` si `imdb/`, fiecare cu `X_train.npy`, `y_train.npy`, `X_val.npy`, `y_val.npy`, `X_test.npy`, `y_test.npy` si `info.json`.
+* **Unde se pun local:** dezarhiveaza in `date/embeddings/` (acest folder este ignorat de git).
+
+---
+
+### 2.5. Validarea embedding-urilor
+Ca sa ne asiguram ca embedding-urile calculate cu `all-MiniLM-L6-v2` (vectori de dimensiune 384, normalizati la lungimea 1.0) sunt corecte, am antrenat un model simplu de Logistic Regression (`LogisticRegression(max_iter=100)`) pe acesti vectori si am comparat acuratetea obtinuta pe setul de test cu scorurile oficiale MTEB:
+
+| Dataset | Test Accuracy (antrenat pe 90% train) | Test Accuracy (antrenat pe 100% train) | Scor Oficial MTEB | Explicatie |
+| :--- | :---: | :---: | :---: | :--- |
+| **`tweet_sentiment_extraction`** | **70.34%** (F1: 70.74%) | **70.19%** (F1: 70.63%) | 56.21% | Scor mai bun la noi deoarece antrenam pe tot setul train (26.732 exemple), nu doar pe o parte mica ca in MTEB. |
+| **`imdb`** | **81.10%** (F1: 81.10%) | **81.12%** (F1: 81.12%) | 77.93% | Foarte apropiat de scorul oficial MTEB, ceea ce confirma ca datele si etichetele sunt salvate corect. |
+
+Aceste rezultate sunt salvate in `rezultate/verificare_embeddings_mteb.json` si vor fi folosite ca baseline pentru a vedea cat de bine performeaza retelele noastre neuronale.

@@ -1,4 +1,6 @@
 data/
+date/
+*.zip
 *.npy
 *.pt
 __pycache__/

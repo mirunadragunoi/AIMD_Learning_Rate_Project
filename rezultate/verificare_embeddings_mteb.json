@@ -1,0 +1,18 @@
+{
+  "tweet_sentiment_extraction": {
+    "dataset": "tweet_sentiment_extraction",
+    "acc_train_90": 0.7034,
+    "f1_macro_train_90": 0.7074,
+    "acc_train_100_mteb": 0.7019,
+    "f1_macro_train_100_mteb": 0.7063,
+    "mteb_leaderboard_acc": 0.5621
+  },
+  "imdb": {
+    "dataset": "imdb",
+    "acc_train_90": 0.811,
+    "f1_macro_train_90": 0.811,
+    "acc_train_100_mteb": 0.8112,
+    "f1_macro_train_100_mteb": 0.8112,
+    "mteb_leaderboard_acc": 0.7793
+  }
+}
