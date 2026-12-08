@@ -67,11 +67,14 @@ class SchedulerCongestie:
             self.medie = self.ema_factor * self.medie + (1 - self.ema_factor) * pierdere
 
     # interfata comuna apelata din bucla de antrenare
-    def on_batch_end(self, pierdere):
+    def on_batch_end(self, loss):
         # apelat dupa fiecare batch
+        # parametrul se numeste loss ca in interfata comuna din PLAN.md
+        # ca sa mearga si apelul cu nume on_batch_end(loss=...) din train.py
 
         # tre sa fie nr simplu nu tensor
-        pierdere = float(pierdere)               
+        # mai departe lucrez cu numele intern pierdere
+        pierdere = float(loss)
         congestie = self.este_congestie(pierdere)
 
         if congestie and self.asteptare == 0:

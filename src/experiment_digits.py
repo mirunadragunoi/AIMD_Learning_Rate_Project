@@ -72,7 +72,8 @@ class LRConstant:
         # nu fac nimic aici pt ca lr ul ramane constant
         pass 
 
-    def on_epoch_end(self, valoare_loss):
+    # parametrul se numeste val_loss ca in interfata comuna din PLAN.md
+    def on_epoch_end(self, val_loss):
         pass
 
     def get_lr(self):
