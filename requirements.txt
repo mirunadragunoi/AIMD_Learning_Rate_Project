@@ -1,5 +1,11 @@
 torch
+torchvision
 numpy
+pandas
 scikit-learn
 matplotlib
 pytest
+pyyaml
+datasets
+transformers
+sentence-transformers
