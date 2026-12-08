@@ -12,7 +12,11 @@
 #   python -m src.lr_range_test --dataset tweet
 #   python -m src.lr_range_test --dataset imdb
 #   python -m src.lr_range_test --dataset cifar10     (pe Colab cu GPU, descarca ~170 MB)
-# rezultatele ajung in rezultate/lr_range/<dataset>_s<seed>.csv si .png
+#   python -m src.lr_range_test --dataset tweet --nr_pasi 1000
+# implicit se face o singura epoca adica atatia pasi cati batch uri are train ul
+# cu --nr_pasi pot face mai multi pasi (loader ul o ia de la capat) ca sa aiba EMA ul timp sa urmareasca loss ul
+# cu netezire 0.98 EMA ul ramane in urma cu ~50 de pasi deci la putini pasi candidatii ies mutati spre dreapta
+# rezultatele ajung in rezultate/lr_range/<dataset>_s<seed>.csv si .png (cu _p<nr_pasi> in nume daca dau --nr_pasi)
 
 import argparse
 import csv
@@ -247,6 +251,7 @@ def main():
     parser.add_argument("--dataset", choices = ["tweet", "imdb", "cifar10"], required = True)
     parser.add_argument("--batch", type = int, default = None, help = "implicit 128 pt cifar10 si 64 pt sentiment")
     parser.add_argument("--seed", type = int, default = 0)
+    parser.add_argument("--nr_pasi", type = int, default = None, help = "implicit o epoca; de ex 1000 pt o curba mai precisa")
     args = parser.parse_args()
 
     batch = args.batch or BATCH_IMPLICIT[args.dataset]
@@ -266,17 +271,24 @@ def main():
     # lr ul de aici nu conteaza pt ca il suprascrie range test ul la fiecare pas
     opt = torch.optim.SGD(model.parameters(), lr = LR_START, momentum = MOMENTUM, weight_decay = WEIGHT_DECAY)
 
-    print(f"range test pe {args.dataset} | batch {batch} | seed {args.seed} | {len(loader)} pasi pe epoca | {device}")
-    lrs, brut, netezit = lr_range_test(model, loader, opt, device = device)
+    # cati pasi fac in total: implicit o epoca
+    nr_pasi = args.nr_pasi or len(loader)
+
+    print(f"range test pe {args.dataset} | batch {batch} | seed {args.seed} | {len(loader)} pasi pe epoca | {nr_pasi} pasi in total | {device}")
+    lrs, brut, netezit = lr_range_test(model, loader, opt, nr_pasi = nr_pasi, device = device)
 
     lr_minim, lr_abrupt = candidati(lrs, netezit)
     print(f"oprit dupa {len(lrs)} pasi la lr = {lrs[-1]:.2e}")
     print(f"candidat (1) minimul loss ului netezit: lr = {lr_minim:.2e} (loss {min(netezit):.4f})")
     print(f"candidat (2) panta cea mai abrupta:     lr = {lr_abrupt:.2e}")
 
+    # daca dau --nr_pasi pun asta si in nume ca sa nu suprascriu rularea de o epoca
     nume = f"{OUT}/{args.dataset}_s{args.seed}"
+    if args.nr_pasi:
+        nume += f"_p{args.nr_pasi}"
+
     salvare_csv(lrs, brut, netezit, f"{nume}.csv")
-    plot_range(lrs, brut, netezit, lr_minim, lr_abrupt, f"LR range test - {args.dataset} (batch {batch}, seed {args.seed})", f"{nume}.png")
+    plot_range(lrs, brut, netezit, lr_minim, lr_abrupt, f"LR range test - {args.dataset} (batch {batch}, seed {args.seed}, {nr_pasi} pasi)", f"{nume}.png")
     print(f"salvat in {nume}.csv si {nume}.png")
 
 
