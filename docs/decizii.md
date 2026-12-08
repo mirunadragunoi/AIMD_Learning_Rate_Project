@@ -77,6 +77,7 @@ class Scheduler:
 
 - Comportament actual (`congestion.py`): un loss NaN/inf în timpul cooldown-ului e ignorat, iar LR-ul crește.
 - Propunere: un loss NaN/inf produce întotdeauna o scădere, chiar și în cooldown; după scădere, cooldown-ul repornește.
+- Implementat în `congestion.py` pe 8 dec (test: `test_nan_in_cooldown_scade_iar`). Dacă echipa nu aprobă, se revine.
 - Motivare: *(de completat de P4)*
 
 ### D7 – Oprire la primul NaN în `train.py` (8 dec, P4, propunere)

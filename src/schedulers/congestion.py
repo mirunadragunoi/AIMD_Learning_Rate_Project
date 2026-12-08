@@ -77,8 +77,14 @@ class SchedulerCongestie:
         pierdere = float(loss)
         congestie = self.este_congestie(pierdere)
 
-        if congestie and self.asteptare == 0:
-            # congestie reala deci scadem lr ul si pornesc cooldown ul
+        # NaN sau inf e ca un timeout in TCP adica nu s a pierdut doar un pachet ci nu mai vine nimic inapoi
+        # in TCP timeout ul e tratat mai dur decat o pierdere obisnuita deci aici trece si peste cooldown
+        # altfel un NaN venit in cooldown ar fi ignorat si lr ul ar creste chiar cand antrenarea explodeaza
+        explozie = math.isnan(pierdere) or math.isinf(pierdere)
+
+        if explozie or (congestie and self.asteptare == 0):
+            # congestie reala sau explozie deci scadem lr ul si pornesc cooldown ul
+            # la explozie cooldown ul reporneste de la capat chiar daca eram deja in el
             self.lr = self.scade(self.lr)
             self.asteptare = self.cooldown
             self.ultimul_eveniment = True
@@ -252,3 +258,56 @@ SCHEDULERE = {
 
 def make_scheduler(name, optimizer, lr0, **kw):
     return SCHEDULERE[name](optimizer, lr0, **kw)
+
+
+# transformarea parametrilor din unitati pe epoca in unitati pe pas
+
+# problema e ca alpha cooldown K si warmup sunt numarati in pasi
+# pe digits am ~45 de pasi pe epoca iar pe cifar cu batch 128 am ~352 adica 45000 / 128
+# deci acelasi alpha = 2e-3 pe pas ar urca lr ul pe cifar de ~8 ori mai repede pe epoca
+# daca in config scriu valorile pe epoca le pot folosi pe orice set de date
+
+# cheile care se impart la nr de pasi adica cresterea pe epoca se imparte pe toti pasii epocii
+CHEI_IMPARTITE = {"alpha_epoca": "alpha"}
+
+# cheile care se inmultesc cu nr de pasi adica o durata in epoci devine o durata in pasi
+CHEI_INMULTITE = {"cooldown_epoca": "cooldown", "warmup_epoca": "warmup", "K_epoca": "K"}
+
+
+def parametri_pe_pas(params, pasi_pe_epoca):
+    # primeste de ex {"alpha_epoca": 0.1, "cooldown_epoca": 0.5, "beta": 0.5} si pasi_pe_epoca = 352
+    # si intoarce {"alpha": 0.1 / 352, "cooldown": 176, "beta": 0.5}
+    # se apeleaza in train.py inainte de make_scheduler cand stiu deja len(train_loader)
+
+    if pasi_pe_epoca <= 0:
+        raise ValueError(f"pasi_pe_epoca trebuie sa fie pozitiv, nu {pasi_pe_epoca}")
+
+    # fac un dictionar nou ca sa nu stric config ul primit
+    # altfel daca acelasi config e folosit pt mai multe rulari a doua oara n ar mai gasi cheile _epoca
+    rezultat = {}
+
+    for cheie, valoare in params.items():
+        if cheie in CHEI_IMPARTITE:
+            # de ex alpha_epoca = 0.1 cu 352 de pasi deci alpha = 0.1 / 352 = ~2.8e-4 pe pas
+            rezultat[CHEI_IMPARTITE[cheie]] = valoare / pasi_pe_epoca
+
+        elif cheie in CHEI_INMULTITE:
+            # de ex cooldown_epoca = 0.5 cu 352 de pasi deci cooldown = round(176.0) = 176 de pasi
+            # minim 1 ca sa nu dispara de tot pe seturi foarte mici
+            rezultat[CHEI_INMULTITE[cheie]] = max(1, round(valoare * pasi_pe_epoca))
+
+        elif cheie.endswith("_epoca"):
+            # o cheie _epoca pe care nu o stiu e probabil o greseala de scriere in config
+            # mai bine opresc aici decat sa ajunga la constructor si sa crape mai incolo cu alt mesaj
+            raise ValueError(f"nu stiu sa convertesc cheia {cheie}")
+
+        else:
+            # restul trec neschimbati de ex beta thr ema lr_max
+            rezultat[cheie] = valoare
+
+    # daca am si alpha si alpha_epoca in acelasi config nu stiu pe care sa l aleg
+    for cheie_epoca, cheie_pas in {**CHEI_IMPARTITE, **CHEI_INMULTITE}.items():
+        if cheie_epoca in params and cheie_pas in params:
+            raise ValueError(f"am si {cheie_epoca} si {cheie_pas} in config, las doar una")
+
+    return rezultat

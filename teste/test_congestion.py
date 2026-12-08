@@ -7,7 +7,7 @@ import sys
 import torch 
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from src.schedulers.congestion import AIMD, MIMD, AIAD, Reno, CUBIC
+from src.schedulers.congestion import AIMD, MIMD, AIAD, Reno, CUBIC, parametri_pe_pas
 
 
 def construieste_optimizer(lr=0.01):
@@ -86,7 +86,30 @@ def test_nan_este_congestie():
 
     assert s.congestion_event()
 
-    assert abs(s.get_lr() - 0.05) < 1e-9    
+    assert abs(s.get_lr() - 0.05) < 1e-9
+
+
+def test_nan_in_cooldown_scade_iar():
+    # un NaN e ca un timeout in TCP deci trebuie sa scada lr ul chiar daca suntem in cooldown
+    # altfel daca antrenarea explodeaza imediat dupa un spike lr ul ar continua sa creasca
+    s = AIMD(construieste_optimizer(), lr0 = 0.01, alpha = 0.001, beta = 0.5, cooldown = 50)
+
+    # 100 de pasi ca sa treaca warmup ul si EMA ul sa ajunga la 1.0
+    feed(s, [1.0] * 100)
+
+    # spike normal deci prima scadere si porneste cooldown ul de 50 de pasi
+    s.on_batch_end(5.0)
+    lr_dupa_spike = s.get_lr()
+
+    # NaN la pasul urmator adica in plin cooldown
+    s.on_batch_end(float("nan"))
+
+    # trebuie sa fie congestie si lr ul injumatatit a doua oara
+    assert s.congestion_event()
+    assert abs(s.get_lr() - lr_dupa_spike * 0.5) < 1e-9
+
+    # si cooldown ul a repornit de la capat adica 50 de pasi
+    assert s.asteptare == 50
 
 
 def test_fara_detectie_in_warmup():
@@ -170,7 +193,64 @@ def test_cubic_revine_la_wmax_dupa_K_pasi():
     feed(s, [1.0] * 100)                      
 
     # am revenit la w max
-    assert abs(s.get_lr() - w) < 1e-6   
+    assert abs(s.get_lr() - w) < 1e-6
+
+
+def test_parametri_pe_pas_converteste_corect():
+    # valorile pe epoca trebuie sa devina valori pe pas
+    # altfel acelasi config ar da lr uri complet diferite pe digits si pe cifar
+
+    # 352 de pasi pe epoca adica cifar cu batch 128
+    p = parametri_pe_pas({"alpha_epoca": 0.1, "cooldown_epoca": 0.5, "warmup_epoca": 0.1, "K_epoca": 2.0}, 352)
+
+    # 0.1 / 352 = ~2.84e-4 pe pas
+    assert abs(p["alpha"] - 0.1 / 352) < 1e-12
+
+    # 0.5 * 352 = 176 de pasi
+    assert p["cooldown"] == 176
+
+    # 0.1 * 352 = 35.2 deci rotunjit 35
+    assert p["warmup"] == 35
+
+    # 2.0 * 352 = 704 de pasi
+    assert p["K"] == 704
+
+    # cheile _epoca nu mai trebuie sa ramana in rezultat ca altfel crapa constructorul
+    assert not any(cheie.endswith("_epoca") for cheie in p)
+
+
+def test_parametri_pe_pas_restul_neschimbat():
+    # cheile fara _epoca trec asa cum sunt si dictionarul primit nu se modifica
+    # conteaza pt ca acelasi config e folosit pt mai multe rulari
+
+    config = {"alpha_epoca": 0.09, "beta": 0.5, "thr": 0.15, "lr_max": 0.3}
+    copie = dict(config)
+
+    p = parametri_pe_pas(config, 45)
+
+    # 0.09 / 45 = 0.002 adica exact alpha ul folosit acum pe digits
+    assert abs(p["alpha"] - 0.002) < 1e-12
+    assert abs(p["beta"] - 0.5) < 1e-12
+    assert abs(p["thr"] - 0.15) < 1e-12
+    assert abs(p["lr_max"] - 0.3) < 1e-12
+
+    # config ul original a ramas neatins
+    assert config == copie
+
+
+def test_parametri_pe_pas_minim_un_pas():
+    # pe un set foarte mic o durata scurta ar iesi 0 pasi si ar disparea de tot
+    # de ex cooldown_epoca = 0.01 cu 10 pasi da 0.1 adica 0 rotunjit deci trebuie sa iasa 1
+    p = parametri_pe_pas({"cooldown_epoca": 0.01}, 10)
+
+    assert p["cooldown"] == 1
+
+    # si rezultatul merge direct in constructor
+    s = AIMD(construieste_optimizer(), lr0 = 0.01, **parametri_pe_pas({"alpha_epoca": 0.09, "cooldown_epoca": 1.0}, 45))
+
+    # 0.09 / 45 = 0.002 si 1.0 * 45 = 45 de pasi
+    assert abs(s.alpha - 0.002) < 1e-12
+    assert s.cooldown == 45
 
 
 if __name__ == "__main__":
