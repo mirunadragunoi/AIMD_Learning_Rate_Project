@@ -1,6 +1,7 @@
 # fac un experiment pt schedulere --->>> un MLP pe setul digits din sklearn adica cele 1797 imagini cu cifre
 # momentan vreau sa vad doar ca schedulerele se comporta ok
 
+import argparse
 import csv
 import os
 import random
@@ -22,6 +23,16 @@ EPOCI = 30
 BATCH = 32
 LR_MAX = 1.0
 LR_MIN = 1e-4
+
+# detectorul de congestie folosit de metodele TCP
+# v1 = valorile implicite din congestion.py (D2) adica exact ce era pana acum, cu rezultatele in rezultate/toy
+# v2 = D9 din decizii.md, cu rezultatele in rezultate/toy_v2 ca sa nu suprascriu v1 si sa le pot compara
+# se alege cu --detector v1 sau v2, implicit v1
+DETECTOARE = {
+    "v1": {},
+    "v2": dict(detector = "zscore", k = 3.0, confirmari = 2, ema = 0.98, cooldown = 50),
+}
+FOLDERE = {"v1": OUT, "v2": "rezultate/toy_v2"}
 
 
 # parametrii pe care o sa i folosim pt fiecare metoda
@@ -85,7 +96,7 @@ class LRConstant:
 
 
 # antrenarea modelului
-def executa(metoda, lr0, seed=0, epoci = EPOCI):
+def executa(metoda, lr0, seed=0, epoci = EPOCI, detector = "v1"):
     # antrenez un MLP de la zero cu schedulerul metoda si pornesc de la lr ul lr0
     # vreau la sf o lista de dictionare ca sa am unul pe pas de antrenare
 
@@ -104,7 +115,7 @@ def executa(metoda, lr0, seed=0, epoci = EPOCI):
     if metoda == "constant":
         scheduler = LRConstant(opt, lr0)
     else:
-        scheduler = make_scheduler(metoda, opt, lr0, lr_min = LR_MIN, lr_max = LR_MAX, **METODE[metoda])
+        scheduler = make_scheduler(metoda, opt, lr0, lr_min = LR_MIN, lr_max = LR_MAX, **METODE[metoda], **DETECTOARE[detector])
 
     # cross entropy ul --->> pierderea standard pt clasificarea cu mai multe clase
     pierdere_fn = nn.CrossEntropyLoss()
@@ -224,6 +235,13 @@ def plot_traiectorii(toate_randurile, cale):
 
 def main():
 
+    # aleg detectorul din linia de comanda, implicit v1 ca pana acum
+    parser = argparse.ArgumentParser(description = "experimentul de jucarie pe digits")
+    parser.add_argument("--detector", choices = list(DETECTOARE), default = "v1")
+    args = parser.parse_args()
+    detector = args.detector
+    OUT = FOLDERE[detector]
+
     os.makedirs(OUT, exist_ok=True)
 
     # EXPERIMENTUL 1!!!!
@@ -234,7 +252,7 @@ def main():
     toate_randurile = {}
 
     for metoda in METODE:
-        randuri = executa(metoda, lr0 = 0.01)
+        randuri = executa(metoda, lr0 = 0.01, detector = detector)
         salvare_csv(randuri, f"{OUT}/{metoda}_lr0.01_s0.csv")
 
         toate_randurile[metoda] = randuri
@@ -257,10 +275,18 @@ def main():
     for metoda in METODE:
         sens[metoda] = []
         for lr0 in lr0uri:
-            acurateti = [acuratete_finala(executa(metoda, lr0, seed=s)) for s in range(3)]
+            acurateti = [acuratete_finala(executa(metoda, lr0, seed=s, detector = detector)) for s in range(3)]
             sens[metoda].append((np.mean(acurateti), np.std(acurateti)))
 
         print(f"{metoda:9s} " + " ".join(f"{mu:.3f}+-{sd:.3f}" for mu, sd in sens[metoda]))
+
+    # salvez si tabelul de sensibilitate ca CSV ca sa pot compara v1 cu v2 fara sa ma uit doar la grafic
+    with open(f"{OUT}/sensibilitate.csv", "w", newline="") as fisier:
+        w = csv.writer(fisier)
+        w.writerow(["metoda", "lr0", "acuratete_medie", "acuratete_std"])
+        for metoda, valori in sens.items():
+            for lr0, (mu, sd) in zip(lr0uri, valori):
+                w.writerow([metoda, lr0, round(float(mu), 4), round(float(sd), 4)])
 
 
     # fac si graficul de sensibilitate
@@ -274,7 +300,9 @@ def main():
     ax.set_xscale("log")      
     ax.set_xlabel("lr0")
     ax.set_ylabel("acuratetea pe test")
-    ax.set_title("sensibilitate la LR-ul initial - digits cu MLP si 3 seed-uri")
+    # la v2 scriu si detectorul in titlu, la v1 titlul ramane cel de pana acum
+    titlu = "sensibilitate la LR-ul initial - digits cu MLP si 3 seed-uri"
+    ax.set_title(titlu if detector == "v1" else titlu + " (detector v2)")
     ax.legend()
     fig.tight_layout()
     fig.savefig(f"{OUT}/sensibilitate.png", dpi=120)

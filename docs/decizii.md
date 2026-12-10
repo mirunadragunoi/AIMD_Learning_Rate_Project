@@ -19,6 +19,7 @@ Regula: nu ștergem rânduri. Dacă o decizie se schimbă, o marcăm „înlocui
 | D6  | 8 dec  | NaN/inf trece peste cooldown                                                                                                                                                             | P4     | propunere                       |
 | D7  | 8 dec  | În `train.py`, rularea se oprește la primul NaN și e marcată divergentă                                                                                                                  | P4     | propunere                       |
 | D8  | 10 dec | `lr_sigur`, `lr0*` și `alpha_epoca` (CIFAR-10 0.1, sentiment 0.2) din LR range test; plafon: `lr_sigur` pentru OneCycle, 1.0 pentru schedulerele TCP (înlocuiește plafonul comun din D5) | P4     | decis de P4, de anunțat echipei |
+| D9  | 10 dec | Detectorul de congestie v2: `detector="zscore"`, `k=3`, `confirmari=2`, `ema=0.98`, `cooldown=50` (înlocuiește setarea `thr`/`ema` din D2 pentru schedulerele TCP)                       | P4     | decis de P4, de anunțat echipei |
 
 ---
 
@@ -185,6 +186,22 @@ Detectorul din `congestion.py` simulat pe loss-ul brut (EMA 0.98 pornit de la pr
 - `alpha_epoca` pentru sentiment = 0.2 (10 dec, decis de P4): detectorul vede limita la ~0.3–0.5, deci limita / 2 ≈ 0.15–0.25; ales 0.2. Pe CIFAR-10 rămâne 0.1.
 - Riscul: limita poate coborî în timpul antrenării; atunci apare NaN și rularea se oprește și e marcată divergentă (vezi D7, încă propunere).
 - Înlocuiește rândul „plafon” din D5; în `PLAN.md`, la „Setup experimental”, regula e marcată „schimbat de P4, de anunțat echipei”.
+
+### D9 – Detectorul de congestie v2 (10 dec, P4, decis de P4, de anunțat echipei)
+
+| Parametru | Valoare |
+|---|---|
+| `detector` | `"zscore"`: congestie dacă loss > EMA + k · σ (σ din varianța urmărită cu EMA) |
+| `k` | 3 |
+| `confirmari` | 2 (două depășiri consecutive) |
+| `ema` | 0.98 |
+| `cooldown` | 50 de pași |
+| `warmup` | 20 de pași (neschimbat din D2) |
+| NaN/inf | scădere imediată, peste `confirmari` și cooldown (D6) |
+
+- Rezultatele pe care se bazează: secțiunea „Detector v2” (configurația zscore k 3, confirmari 2, ema 0.98: 0.02 scăderi false pe epocă maxim; CIFAR: LR 0.1743, 13 pași înainte de explozie; sentiment RT: tweet 1.589, imdb 7.242).
+- Valorile implicite din `congestion.py` rămân cele v1 (D2); D9 se dă explicit, prin parametri (în `configs/` la P3).
+- Motivare:
 
 ---
 
@@ -354,5 +371,51 @@ Scăderi false pe epocă (medie pe 3 seed-uri; „max” = maximul pe cele 5 rul
 - Pe range test-urile de sentiment, cele 4 configurații marcate dau prima scădere la LR 1.589–9.375 pe tweet. Pe imdb: LR 7.242 (zscore k 3, confirmari 2) sau nicio scădere până la LR 10 (celelalte 3). Niciuna nu semnalează sub LR 1.0, plafonul TCP din D8.
 - zscore cu confirmari 1 semnalează pe range test-urile de sentiment la LR 1.8e-6 – 0.0099, adică în faza plată de la început, când loss-ul aproape nu se mișcă și σ e foarte mic.
 - Criteriile nu includ sentiment-ul; rezultatele de pe range test-urile de sentiment sunt raportate separat (ultimele două coloane).
+
+### Verificarea D9 cu rulări reale (10 dec, P4)
+
+**A) Digits** – `python -m src.experiment_digits --detector v2`: același experiment ca în `rezultate/toy/` (MLP, 30 de epoci, batch 32, `lr_max` 1.0, `lr_min` 1e-4, parametrii din `METODE`), cu D9 pentru toate metodele TCP. Rezultate în `rezultate/toy_v2/` (`rezultate/toy/` neatins). Sensibilitatea v1 a fost recalculată în memorie, cu același cod și `--detector v1`, și salvată în `rezultate/toy_v2/sensibilitate_v1_recalculat.csv`.
+
+- În cele 90 de rulări v1 de sensibilitate nu a apărut niciun loss NaN/inf (coloana `pasi_nan_inf_pe_3_seeduri` = 0 peste tot), deci D6 (NaN peste cooldown) nu a schimbat nimic față de cifrele v1 de dinainte. Traiectoriile v1 la lr0 0.01 refăcute: 0 diferențe față de `rezultate/toy/`.
+
+Traiectorii la lr0 = 0.01, seed 0 (30 de epoci, 1.350 de pași):
+
+| Metodă | v1: acuratețe | v1: congestii (pe epocă) | v1: % pași la plafon 1.0 | v2 (D9): acuratețe | v2: congestii (pe epocă) | v2: % pași la plafon 1.0 |
+|---|---|---|---|---|---|---|
+| aimd | 0.972 | 22 (0.73) | 0.0% | 0.100 | 1 (0.03) | 56.2% |
+| mimd | 0.192 | 18 (0.60) | 36.6% | 0.100 | 2 (0.07) | 77.5% |
+| aiad | 0.192 | 23 (0.77) | 20.1% | 0.100 | 1 (0.03) | 61.6% |
+| reno | 0.969 | 23 (0.77) | 0.0% | 0.100 | 2 (0.07) | 59.4% |
+| cubic | 0.972 | 21 (0.70) | 0.0% | 0.100 | 1 (0.03) | 56.2% |
+
+Sensibilitatea la lr0 (acuratețe medie pe 3 seed-uri, **v1 / v2**; std în CSV-uri):
+
+| Metodă | lr0 = 0.0001 | lr0 = 0.001 | lr0 = 0.01 | lr0 = 0.1 | lr0 = 1 |
+|---|---|---|---|---|---|
+| constant | 0.494 / 0.494 | 0.900 / 0.900 | 0.969 / 0.969 | 0.979 / 0.979 | 0.100 / 0.100 |
+| aimd | 0.981 / 0.162 | 0.975 / 0.344 | 0.976 / 0.227 | 0.977 / 0.159 | 0.930 / 0.100 |
+| mimd | 0.257 / 0.165 | 0.262 / 0.143 | 0.234 / 0.131 | 0.286 / 0.189 | 0.195 / 0.100 |
+| aiad | 0.262 / 0.133 | 0.384 / 0.165 | 0.282 / 0.194 | 0.257 / 0.132 | 0.161 / 0.100 |
+| reno | 0.970 / 0.243 | 0.967 / 0.166 | 0.969 / 0.129 | 0.969 / 0.133 | 0.930 / 0.100 |
+| cubic | 0.975 / 0.194 | 0.977 / 0.120 | 0.979 / 0.198 | 0.974 / 0.133 | 0.321 / 0.100 |
+
+- Cu D9, toate metodele TCP termină la 0.100–0.344 pe toată grila de lr0; la lr0 = 1, toate la 0.100. Cu v1, AIMD, Reno și CUBIC au 0.967–0.981 pentru lr0 ≤ 0.1.
+- Traiectoria AIMD v2 (`rezultate/toy_v2/traiectorii.png`): LR-ul crește liniar până la plafonul 1.0 (atins la pasul 494); loss-ul (medie mobilă pe 50 de pași) are minimul pe la pasul ~120, apoi crește treptat și rămâne în jur de ~2.3 (nivelul ghicitului la 10 clase); singura congestie apare la pasul 1.253.
+
+**B) AIMD real pe sentiment** – `python -m src.verificare_aimd_sentiment` (~2.5 min): `MLPTemporar`, 20 de epoci, 3 seed-uri, batch 64, SGD (momentum 0.9, wd 5e-4), seed-ul rulării la loader; AIMD cu D9, lr0 0.05, `alpha_epoca` 0.2 (convertit cu `parametri_pe_pas`), `beta` 0.5. LR constant: rulările din B5. Rezumat: `rezultate/verificare_sentiment/rezumat.csv`; rulările brute (12 CSV-uri, 5.7 MB) în `.gitignore`, pe Drive: *(link de completat)*.
+
+| Set | Metodă | Plafon | Acuratețe validare | Congestii / epocă | LR mediu, ultimele 5 epoci | % pași la plafon |
+|---|---|---|---|---|---|---|
+| tweet | aimd | 1.0 | 0.519 ± 0.085 | 0.10 ± 0.04 | 0.963 ± 0.052 | 54.2 ± 9.2 |
+| tweet | aimd_plafon_sigur | 0.2 | 0.663 ± 0.013 | 0.00 ± 0.00 | 0.200 ± 0.000 | 96.3 ± 0.0 |
+| tweet | constant_0.05 | 0.05 | 0.683 ± 0.011 | 0.00 ± 0.00 | 0.050 ± 0.000 | 100.0 ± 0.0 |
+| tweet | constant_0.2 | 0.2 | 0.665 ± 0.009 | 0.00 ± 0.00 | 0.200 ± 0.000 | 100.0 ± 0.0 |
+| imdb | aimd | 1.0 | 0.579 ± 0.111 | 0.25 ± 0.04 | 0.695 ± 0.211 | 36.3 ± 3.4 |
+| imdb | aimd_plafon_sigur | 0.2 | 0.802 ± 0.016 | 0.02 ± 0.02 | 0.200 ± 0.000 | 95.4 ± 1.2 |
+| imdb | constant_0.05 | 0.05 | 0.812 ± 0.004 | 0.00 ± 0.00 | 0.050 ± 0.000 | 100.0 ± 0.0 |
+| imdb | constant_0.2 | 0.2 | 0.800 ± 0.011 | 0.00 ± 0.00 | 0.200 ± 0.000 | 100.0 ± 0.0 |
+
+- AIMD cu plafon 1.0: acuratețe sub LR constant cu 0.13–0.16 (tweet 0.519 vs. 0.665–0.683; imdb 0.579 vs. 0.800–0.812) și std de 8–10× mai mare; 0.10 (tweet) și 0.25 (imdb) congestii pe epocă; LR mediu în ultimele 5 epoci 0.963 (tweet) și 0.695 (imdb).
+- Ablația cu plafon 0.2: ajunge la plafon după ~0.75 epoci ((0.2 − 0.05) / 0.2) și rămâne acolo 95–96% din pași; acuratețe 0.663 (tweet) și 0.802 (imdb), la nivelul LR-ului constant 0.2 (0.665, 0.800).
 
 <!-- B6: reglarea cu buget egal -->

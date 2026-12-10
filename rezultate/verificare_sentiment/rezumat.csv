@@ -1,0 +1,9 @@
+dataset,metoda,plafon,acuratete_medie,acuratete_std,congestii_pe_epoca_medie,congestii_pe_epoca_std,lr_mediu_ultimele_5_epoci,lr_mediu_std,procent_pasi_la_plafon,procent_pasi_la_plafon_std
+tweet,aimd,1.0,0.5194,0.0845,0.1,0.041,0.9632,0.052,54.22,9.19
+tweet,aimd_plafon_sigur,0.2,0.6632,0.0129,0.0,0.0,0.2,0.0,96.26,0.0
+tweet,constant_0.05,0.05,0.6835,0.0112,0.0,0.0,0.05,0.0,100.0,0.0
+tweet,constant_0.2,0.2,0.6654,0.0086,0.0,0.0,0.2,0.0,100.0,0.0
+imdb,aimd,1.0,0.5786,0.1112,0.25,0.041,0.6947,0.2114,36.31,3.38
+imdb,aimd_plafon_sigur,0.2,0.802,0.0161,0.017,0.024,0.2,0.0,95.42,1.18
+imdb,constant_0.05,0.05,0.8121,0.0043,0.0,0.0,0.05,0.0,100.0,0.0
+imdb,constant_0.2,0.2,0.7997,0.0111,0.0,0.0,0.2,0.0,100.0,0.0

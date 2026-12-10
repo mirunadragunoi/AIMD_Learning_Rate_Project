@@ -10,3 +10,7 @@ __pycache__/
 
 # rulari brute de la analiza alarmelor (~10 MB, sunt pe Drive)
 rezultate/alarme/rulari/
+
+# rulari brute de la verificarea AIMD pe sentiment (~6 MB, sunt pe Drive); rezumat.csv ramane in git
+rezultate/verificare_sentiment/tweet/
+rezultate/verificare_sentiment/imdb/

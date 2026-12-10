@@ -16,7 +16,8 @@ Notă internă (nu intră în raport). Ultima actualizare: 10 dec.
 | B4 (CIFAR-10) | range test pe Colab (batch 128, 1000 de pași, oprit la pasul 762); puncte din CSV + simularea detectorului | `rezultate/lr_range/cifar10_s0_p1000.*`, `docs/decizii.md` | e564210 |
 | B4 (documentație echipă) | secțiunea „Actualizare de la P4 (10 dec)” în P1, P2, P3, OVERLEAF_SCHITA, DUPA_MIDTERM; checklist-ul din P4 bifat | `docs/*.md` | commit-urile din 10 dec |
 | B5 | alarme false la LR constant: digits (lr 0.01), tweet și imdb (lr 0.05 și 0.2), 3 seed-uri; grilă thr × ema, fără cooldown și cu cooldown 50; tabele + grafic; comparație cu AIMD pe digits și cu range test-ul | `src/analiza_alarme.py`, `rezultate/alarme/` (CSV, PNG, PDF), `docs/decizii.md`, `.gitignore` (`rezultate/alarme/rulari/`) | 74a8091, cf99e7a |
-| Detector v2 | în `SchedulerCongestie`: `detector` (relativ / zscore), `k`, `confirmari`; implicitele păstrează exact v1 (verificat pe teste, pe `rezultate/toy/` și pe B5); 4 teste noi; comparație v1 vs v2 pe 36 de configurații, fără antrenări noi; 4 configurații trec ambele criterii (toate zscore) | `src/schedulers/congestion.py`, `teste/test_congestion.py`, `src/compara_detectoare.py`, `rezultate/detectoare/`, `docs/decizii.md` | următorul commit |
+| Detector v2 | în `SchedulerCongestie`: `detector` (relativ / zscore), `k`, `confirmari`; implicitele păstrează exact v1 (verificat pe teste, pe `rezultate/toy/` și pe B5); 4 teste noi; comparație v1 vs v2 pe 36 de configurații, fără antrenări noi; 4 configurații trec ambele criterii (toate zscore) | `src/schedulers/congestion.py`, `teste/test_congestion.py`, `src/compara_detectoare.py`, `rezultate/detectoare/`, `docs/decizii.md` | commit-urile din 10 dec |
+| D9 + verificare | D9 decis (zscore, k 3, confirmari 2, ema 0.98, cooldown 50); `experiment_digits.py --detector v2` (implicit v1, neschimbat) → `rezultate/toy_v2/` + sensibilitatea v1 recalculată; `verificare_aimd_sentiment.py` (AIMD + D9 pe tweet / imdb, plafon 1.0 și 0.2); bullet D9 în `P3_pipeline_baseline.md` | `src/experiment_digits.py`, `src/verificare_aimd_sentiment.py`, `rezultate/toy_v2/`, `rezultate/verificare_sentiment/rezumat.csv`, `.gitignore`, `docs/decizii.md`, `docs/P3_pipeline_baseline.md` | următorul commit |
 | B4 (decizii) | D8: `lr_sigur` / `lr0*` (CIFAR 0.1 / 0.03; tweet, imdb 0.2 / 0.05), OneCycle `max_lr` = `lr_sigur`, plafon TCP 1.0, `alpha_epoca` = 0.1 CIFAR / 0.2 sentiment; regula de plafon din PLAN.md schimbată | `docs/decizii.md`, `docs/PLAN.md` | e564210 + următorul commit |
 
 Teste: `python teste/test_congestion.py` → 17 teste trecute.
@@ -35,11 +36,15 @@ Embedding-uri: în `date/embeddings/` (link Drive: https://drive.google.com/file
 
 - Detector v2 (cooldown 50): 4 din 36 configurații trec ambele criterii, toate zscore (k 2 sau 3, confirmari 2 sau 3): 0–0.03 scăderi false pe epocă, alarmă pe CIFAR la LR 0.174–0.177 cu 12–13 pași înainte de explozie. Pe range test-urile de sentiment, niciuna nu semnalează sub LR 1.0 (prima scădere la LR ≥ 1.589 pe tweet; pe imdb, 7.242 sau deloc).
 
+- Verificarea D9: pe digits (lr0 0.01) toate metodele TCP cu D9 ajung la 0.100 acuratețe, cu 1–2 congestii în 30 de epoci și 56–78% din pași la plafonul 1.0 (v1: AIMD 0.972, 22 de congestii). Pe sentiment, AIMD + D9 cu plafon 1.0: tweet 0.519, imdb 0.579 (LR constant: 0.665–0.683, 0.800–0.812); cu plafon 0.2: 0.663, 0.802. D6 nu a schimbat sensibilitatea v1 (0 pași NaN/inf).
+
 ## Decizii care așteaptă răspuns
 
 | Ce | De la cine | Unde |
 |---|---|---|
-| detectorul pentru grila de experimente: v1 sau una dintre cele 4 configurații zscore marcate (`decizii.md`, „Detector v2”); de ținut cont că niciuna dintre ele nu semnalează sub LR 1.0 pe range test-urile de sentiment | P4 | `docs/decizii.md` |
+| D9 după verificare: pe digits toate metodele TCP cu D9 ajung la 0.100 acuratețe; pe sentiment AIMD cu D9 și plafon 1.0 pierde 0.13–0.16 față de LR constant (`decizii.md`, „Verificarea D9 cu rulări reale”); motivarea D9 și ce urmează | P4 | `docs/decizii.md` |
+| link Drive pentru rulările brute de la verificarea pe sentiment (`rezultate/verificare_sentiment/tweet/` și `imdb/`, 5.7 MB) | P4 urcă | `docs/decizii.md`, „Verificarea D9” |
+| D9 anunțat lui P3 (bullet în `P3_pipeline_baseline.md`); de actualizat dacă D9 se schimbă după verificare | P4 → P3 | `docs/P3_pipeline_baseline.md` |
 | D8 – de anunțat echipei (mai ales P3: `max_lr` la OneCycle, plafon 1.0 pentru TCP, `alpha_epoca` 0.1 / 0.2 în `configs/`); scris în secțiunile „Actualizare de la P4” | echipa | `docs/decizii.md`, `docs/PLAN.md` |
 | D6 – NaN trece peste cooldown (deja implementat; se revine dacă nu e aprobat) | echipa | `docs/decizii.md` |
 | D7 – oprire la primul NaN în `train.py` + cum se marchează divergența în CSV (D8 se bazează pe ea) | P3, P1 | `docs/decizii.md` |
@@ -54,7 +59,7 @@ Probleme găsite la colegi (raportate, nereparate):
 
 ## Data viitoare
 
-1. Alegerea detectorului (v1 / zscore + confirmari) din tabelul „Detector v2” (P4); apoi P3 trebuie anunțat dacă se schimbă parametrii (`detector`, `k`, `confirmari` intră în `configs/`).
+1. Decizia după verificarea D9 (P4): rezultatele sunt în `decizii.md`, „Verificarea D9 cu rulări reale”.
 2. **B6** – `src/reglare_digits.py` (buget egal, alegere pe validare; METODE nu se schimbă fără confirmare).
 3. **B7** – Vegas în `congestion.py` + 3 teste + rulare digits (regenerează `rezultate/toy/`).
 4. **B8** – `src/figuri_schedulere.py`.

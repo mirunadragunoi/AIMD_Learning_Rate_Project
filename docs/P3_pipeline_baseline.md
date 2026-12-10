@@ -28,6 +28,7 @@ Din LR range test (`src/lr_range_test.py`, rezultate în `rezultate/lr_range/`).
 - **La NaN/inf, rularea se oprește și e marcată divergentă** (D7, propunere de confirmat cu tine și cu P1: cum se marchează în CSV).
 - **Seed-ul rulării trebuie dat la `get_embedding_loaders(nume, batch_size, seed=seed)`.** Implicit e fix (12345), deci toate seed-urile ar avea aceeași ordine a batch-urilor.
 - **Dacă se schimbă batch-ul sau modelul, valorile de mai sus nu mai sunt valabile:** spune-mi și refac range test-ul (pe CPU, sentiment durează < 1 minut; CIFAR pe Colab).
+- **Parametrii detectorului pentru `configs/` (D9, 10 dec), pentru toate schedulerele TCP:** `detector="zscore"`, `k=3`, `confirmari=2`, `ema=0.98`, `cooldown=50` (în pași, nu se convertește). Se dau explicit la `make_scheduler(...)`; valorile implicite din `congestion.py` rămân cele vechi (D2), deci fără ei se folosește detectorul v1. Înlocuiesc `thr` / `ema` / `cooldown` din tabelul de mai sus.
 
 ---
 
