@@ -31,6 +31,7 @@ import torch
 import torch.nn as nn
 
 from src.experiment_digits import set_seed
+from src.models import construieste_model
 
 # setez parametrii pt range test
 OUT = "rezultate/lr_range"
@@ -55,44 +56,6 @@ BATCH_IMPLICIT = {"cifar10": 128, "tweet": 64, "imdb": 64}
 
 # cate clase are fiecare set
 NR_CLASE = {"cifar10": 10, "tweet": 3, "imdb": 2}
-
-
-# MODELE TEMPORARE!!!!
-# P3 inca nu a urcat src/models.py asa ca le definesc aici dupa descrierea din P3_pipeline_baseline.md
-# cand apare models.py le sterg pe astea si folosesc construieste_model de acolo
-# altfel range test ul s ar face pe alt model decat cel antrenat si lr_max n ar mai fi valabil
-
-class MLPTemporar(nn.Module):
-    # TEMPORAR pana la models.py
-    # pt sentiment: embedding ul de 384 de dimensiuni de la MiniLM -> 256 neuroni ascunsi cu relu -> nr de clase
-
-    def __init__(self, nr_clase, intrare = 384, ascuns = 256):
-        super().__init__()
-        self.retea = nn.Sequential(nn.Linear(intrare, ascuns), nn.ReLU(), nn.Linear(ascuns, nr_clase))
-
-    def forward(self, x):
-        return self.retea(x)
-
-
-class SmallCNNTemporar(nn.Module):
-    # TEMPORAR pana la models.py
-    # pt cifar: 3 blocuri conv cu 32 -> 64 -> 128 de canale fiecare cu relu si maxpool
-    # fiecare maxpool injumatateste imaginea deci 32x32 -> 16x16 -> 8x8 -> 4x4
-
-    def __init__(self, nr_clase = 10):
-        super().__init__()
-
-        # padding 1 la kernel 3 pastreaza dimensiunea, doar maxpool ul o micsoreaza
-        def bloc(intrare, iesire):
-            return nn.Sequential(nn.Conv2d(intrare, iesire, 3, padding = 1), nn.ReLU(), nn.MaxPool2d(2))
-
-        self.trasaturi = nn.Sequential(bloc(3, 32), bloc(32, 64), bloc(64, 128))
-
-        # la final am 128 de canale pe 4x4 deci 128 * 4 * 4 = 2048 de valori
-        self.clasificator = nn.Linear(128 * 4 * 4, nr_clase)
-
-    def forward(self, x):
-        return self.clasificator(self.trasaturi(x).flatten(1))
 
 
 # fac functiile necesare
@@ -261,11 +224,8 @@ def main():
     set_seed(args.seed)
     loader = get_loader(args.dataset, batch, args.seed)
 
-    # modelul temporar potrivit pt setul de date
-    if args.dataset == "cifar10":
-        model = SmallCNNTemporar(NR_CLASE["cifar10"])
-    else:
-        model = MLPTemporar(NR_CLASE[args.dataset])
+    model_name = "smallcnn" if args.dataset == "cifar10" else "mlp"
+    model = construieste_model(model_name, NR_CLASE[args.dataset])
 
     # SGD cu momentum si weight decay ca in setup ul comun
     # lr ul de aici nu conteaza pt ca il suprascrie range test ul la fiecare pas

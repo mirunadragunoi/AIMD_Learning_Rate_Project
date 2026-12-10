@@ -1,0 +1,68 @@
+# Grila de mai jos acopera doar modelele si seturile de date din scope-ul mid-term.
+# Valorile lr_max si parametrii schedulerelor raman de confirmat de P4 in decizii.md.
+defaults:
+  epochs: 10
+
+optimizer:
+  name: sgd
+  momentum: 0.9
+  weight_decay: 0.0005
+
+data:
+  split_seed: 12345
+  num_workers: 2
+  cifar10_dir: data
+  embeddings_dir: date/embeddings
+
+datasets:
+  cifar10:
+    models: [smallcnn]
+    batch: 128
+  tweet:
+    models: [mlp]
+    batch: 64
+  imdb:
+    models: [mlp]
+    batch: 64
+
+methods:
+  - constant
+  - step
+  - cosine
+  - onecycle
+  - plateau
+  - aimd
+  - mimd
+  - aiad
+  - reno
+  - cubic
+
+seeds: [0, 1, 2]
+lr0_values: [0.0001, 0.001, 0.01, 0.1, 1.0]
+
+scheduler:
+  lr_min: 0.00001
+  # Provisional: matches the current congestion scheduler default, not a final P4 choice.
+  lr_max: 1.0
+  thr: 0.15
+  ema: 0.98
+  cooldown_epoca: 0.15
+  warmup_epoca: 0.06
+  methods:
+    aimd:
+      alpha_epoca: 0.09
+      beta: 0.5
+    mimd:
+      gamma: 1.001
+      beta: 0.5
+    aiad:
+      alpha_epoca: 0.09
+      delta: 0.05
+    reno:
+      alpha_epoca: 0.09
+      beta: 0.5
+      ss_factor: 1.05
+    cubic:
+      alpha_epoca: 0.09
+      beta: 0.7
+      K_epoca: 4.44
