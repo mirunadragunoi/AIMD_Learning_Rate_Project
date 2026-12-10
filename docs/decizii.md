@@ -18,7 +18,7 @@ Regula: nu ștergem rânduri. Dacă o decizie se schimbă, o marcăm „înlocui
 | D5 | 4 dec | Setup experimental (optimizer, seed-uri, grila lr0, lr_max comun) | echipa | aprobat |
 | D6 | 8 dec | NaN/inf trece peste cooldown | P4 | propunere |
 | D7 | 8 dec | În `train.py`, rularea se oprește la primul NaN și e marcată divergentă | P4 | propunere |
-| D8 | 10 dec | `lr_sigur` și `lr0*` din LR range test; plafon: `lr_sigur` pentru OneCycle, 1.0 pentru schedulerele TCP (înlocuiește plafonul comun din D5) | P4 | decis de P4, de anunțat echipei |
+| D8 | 10 dec | `lr_sigur`, `lr0*` și `alpha_epoca` (CIFAR-10 0.1, sentiment 0.2) din LR range test; plafon: `lr_sigur` pentru OneCycle, 1.0 pentru schedulerele TCP (înlocuiește plafonul comun din D5) | P4 | decis de P4, de anunțat echipei |
 
 ---
 
@@ -109,6 +109,36 @@ Setup: `python -m src.lr_range_test`, MLP temporar 384 → 256 → nr. clase, SG
 - `lr_sigur` = 0.2 (tweet și imdb): minimul netezit e la 0.40 (tweet) și 0.60 (imdb), dar EMA-ul 0.98 întârzie ~50 de pași ≈ 0.35 ordine de mărime ≈ factor 2, deci minimul real e pe la 0.2–0.3; instabilitatea începe pe la ~1, treptat.
 - `lr0*` = 0.05 (~1/4 din `lr_sigur`, recomandarea Smith 2017 pentru LR-ul de bază).
 
+**Detectorul simulat pe sentiment (10 dec, P4):** aceeași simulare ca la CIFAR-10 (EMA 0.98 pornit de la primul loss, comparare cu EMA-ul de dinainte de pas, `thr` = 0.15, `warmup` = 20, fără cooldown), pe loss-ul brut din `tweet_s0_p1000.csv` și `imdb_s0_p1000.csv` (LR ×1.0163 pe pas).
+
+| | tweet | imdb |
+|---|---|---|
+| minimul loss-ului netezit | pasul 800, LR 0.403 | pasul 825, LR 0.604 |
+| alarme în total (1000 de pași) | 78 | 82 |
+| alarme înainte de minim (alarme false) | 2 din 781 de pași verificați: pașii 771 (LR 0.253), 791 (LR 0.349) | 7 din 806: pașii 766, 770, 772, 776, 791, 811, 813 (LR 0.233–0.497) |
+| prima alarmă oricând | pasul 771, LR 0.253 | pasul 766, LR 0.233 |
+| prima alarmă după minim | pasul 801, LR 0.410 (loss brut 1.006) | pasul 826, LR 0.613 (loss brut 0.652) |
+| primul loss brut peste nivelul ghicitului după minim | pasul 821, LR 0.566 (> ln 3 = 1.099) | pasul 846, LR 0.847 (> ln 2 = 0.693) |
+
+Densitatea alarmelor pe benzi de LR (procent din pașii benzii; în paranteză: nr. de pași):
+
+| Bandă de LR | tweet | imdb |
+|---|---|---|
+| [0.01, 0.1) | 0% (143) | 0% (143) |
+| [0.1, 0.3) | 1.5% (68) | 5.9% (68) |
+| [0.3, 0.5) | 12.5% (32) | 9.4% (32) |
+| [0.5, 0.7) | 33.3% (21) | 23.8% (21) |
+| [0.7, 1.0) | 22.7% (22) | 40.9% (22) |
+| [1.0, 1.5) | 12.0% (25) | 20.0% (25) |
+| [1.5, 2.0) | 44.4% (18) | 33.3% (18) |
+| **[0.3, 2.0) total** | **22.9%** (27 din 118) | **23.7%** (28 din 118) |
+| [2.0, 5.0) | 29.8% (57) | 43.9% (57) |
+| [5.0, 10] | 76.7% (43) | 58.1% (43) |
+
+- Sub LR 0.23 nu apare nicio alarmă pe niciunul dintre seturi (pașii 20–765).
+- Spre deosebire de CIFAR-10 (0 alarme înainte de minim, apoi aproape fiecare pas), pe sentiment alarmele încep înainte de minim, la LR ≈ 0.23–0.25, și cresc treptat ca densitate.
+- Simularea e pe un LR care crește exponențial, fără scăderi; într-o rulare AIMD reală, după o scădere loss-ul și EMA-ul arată altfel.
+
 ### LR range test – CIFAR-10 (10 dec, P4)
 
 Setup: rulat pe Colab (GPU), SmallCNN temporar (32 → 64 → 128 canale, apoi 2048 → 10), SGD (momentum 0.9, weight decay 5e-4), batch 128, seed 0, `--nr_pasi 1000` (LR ×1.0163 pe pas), netezire EMA 0.98. Oprit după 763 de pași (pașii 0–762), la LR = 0.218, pentru că loss-ul netezit (12.31) a depășit 4 × minim (4 × 1.761 = 7.04). Fișiere: `rezultate/lr_range/cifar10_s0_p1000.csv`, `.png`.
@@ -140,17 +170,28 @@ Detectorul din `congestion.py` simulat pe loss-ul brut (EMA 0.98 pornit de la pr
 
 ### D8 – Plafonul și parametrii comuni pentru schedulere (10 dec, P4, decis de P4, de anunțat echipei)
 
-| Set | `lr_sigur` | `lr0*` |
-|---|---|---|
-| CIFAR-10 (SmallCNN) | 0.1 | 0.03 |
-| tweet, imdb (MLP) | 0.2 | 0.05 |
+| Set | `lr_sigur` | `lr0*` | `alpha_epoca` |
+|---|---|---|---|
+| CIFAR-10 (SmallCNN) | 0.1 | 0.03 | 0.1 |
+| tweet, imdb (MLP) | 0.2 | 0.05 | 0.2 (decis 10 dec, vezi mai jos) |
 
 - `lr_sigur` se folosește ca `max_lr` la OneCycle.
 - Pentru schedulerele TCP, plafonul `lr_max` din `congestion.py` rămâne 1.0, deci PESTE limita de instabilitate, ca AIMD să găsească singur limita prin congestii, ca în TCP. Un plafon sub limită ar face din AIMD un LR constant.
 - Ablație propusă: AIMD cu `lr_max` = `lr_sigur`.
 - `alpha_epoca` = 0.1 (după o înjumătățire, LR-ul revine la valoarea dinainte în ~1 epocă).
+- Regula: `alpha_epoca` ≈ limita / 2 (revenire în ~1 epocă după înjumătățire). Pe CIFAR-10 dă 0.1.
+- `alpha_epoca` pentru sentiment = 0.2 (10 dec, decis de P4): detectorul vede limita la ~0.3–0.5, deci limita / 2 ≈ 0.15–0.25; ales 0.2. Pe CIFAR-10 rămâne 0.1.
 - Riscul: limita poate coborî în timpul antrenării; atunci apare NaN și rularea se oprește și e marcată divergentă (vezi D7, încă propunere).
 - Înlocuiește rândul „plafon” din D5; în `PLAN.md`, la „Setup experimental”, regula e marcată „schimbat de P4, de anunțat echipei”.
+
+---
+
+## În așteptare (de decis / de confirmat)
+
+| Data | Ce | Cine decide | Status |
+|---|---|---|---|
+| 10 dec | batch fixat la valorile din range test: 128 CIFAR, 64 sentiment (implicitele din `data.py`) | P3 | de confirmat |
+| 10 dec | propunere pentru P3: `SmallCNNTemporar` din `lr_range_test.py` devine `SmallCNN` în `models.py`, ca range test-ul să rămână valabil | P3 | propunere |
 
 <!-- B4: LR range test – valori candidate -->
 <!-- B5: rata de alarme false -->

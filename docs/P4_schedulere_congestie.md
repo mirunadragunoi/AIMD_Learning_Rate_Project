@@ -176,11 +176,16 @@ Profesorii au cerut explicit să nu folosim LLM-uri pentru text. Ce scrii în Ov
 ## 7. Checklist
 
 - [x] `congestion.py`: AIMD, MIMD, AIAD, Reno/Tahoe, CUBIC
-- [x] teste unitare (9)
+- [x] teste unitare (9 inițial, 13 acum)
 - [x] experiment pe digits + grafice
+- [x] numele parametrilor din interfață: `on_batch_end(loss)`, `on_epoch_end(val_loss)` (8 dec)
+- [x] NaN/inf trece peste cooldown + test (8 dec; D6, de confirmat cu echipa)
+- [x] `docs/decizii.md` creat (D1–D8)
 - [ ] MIMD/AIAD reglate cu buget egal de încercări → `docs/decizii.md`
 - [ ] analiza alarmelor false → recomandare `thr`/`ema`
-- [ ] parametri „pe epocă” + LR range test → valori pentru P3
+- [x] parametri „pe epocă” (`parametri_pe_pas()` + 3 teste) + LR range test (`src/lr_range_test.py`; CIFAR-10, tweet, imdb) → valori pentru P3 (10 dec)
+- [x] decizia D8: `lr_sigur`, `lr0*`, `alpha_epoca`, plafon 1.0 pentru TCP / `lr_sigur` pentru OneCycle; simularea detectorului pe range test (10 dec)
+- [ ] valorile D8 trimise lui P3: scrise în `P3_pipeline_baseline.md` („Actualizare de la P4”); **de trimis / de confirmat că le-a primit**
 - [ ] integrare cu `train.py`, prima rulare CIFAR (constant vs AIMD)
 - [ ] Vegas + teste
 - [ ] `docs/metode.md`
