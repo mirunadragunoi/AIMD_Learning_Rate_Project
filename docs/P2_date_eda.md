@@ -5,6 +5,18 @@
 
 Profesorii au cerut explicit în raportul preliminar: **prezentarea datelor, sursa lor, dacă sunt valide, la ce au fost folosite + EDA: dimensiunea, cât de variate sunt, câte surse, cine le-a colectat, metodologia**. Partea asta e integral a ta.
 
+## Actualizare de la P4 (10 dec)
+
+Detalii: `docs/decizii.md` (D8 și „În așteptare”).
+
+- **Batch-urile implicite din `data.py` (128 CIFAR-10, 64 embedding-uri) sunt acum fixate de LR range test:** nu le schimba. Valorile de LR alese (`lr_sigur`, `lr0*`) sunt valabile doar pentru aceste batch-uri.
+- **Probleme găsite la analiza de pe 8 dec, încă de rezolvat:**
+  - **split-ul din `notebooks/eda_cifar.ipynb` diferă de cel din `src/data.py`.** Notebook-ul folosește `random_split(..., [45000, 5000])`, deci validarea = ultimii 5.000 de indici ai permutării; `data.py` ia validarea = primii 5.000. Cele două validări au 0 imagini comune. De recalculat pe split-ul din `data.py`: media/std (`CIFAR10_MEAN`, `CIFAR10_STD`) și cifrele pe clase din EDA.
+  - **seed-ul de amestecare din `get_embedding_loaders` e fix (12345):** dacă nu primește seed-ul rulării, toate seed-urile au aceeași ordine a batch-urilor (de coordonat cu P3; `lr_range_test.py` îl dă deja).
+  - **scorurile de referință MTEB** din `src/verifica_embeddings.py` (56.21% tweet, 77.93% imdb) și explicația diferenței de la tweet: de verificat în articolul / codul MTEB.
+  - **linkul nou de Drive pentru embedding-uri** (https://drive.google.com/file/d/11lSYDL_iS1IpiHrkth8vjyIaKX-3zaZY/view) în `docs/date.md`, dacă nu e deja actualizat.
+- **`requirements.txt` a fost completat** (torchvision, pandas, datasets, transformers, sentence-transformers, pyyaml), ca notebook-urile și scripturile tale să meargă pe Colab.
+
 ---
 
 ## 1. Ce e deja făcut ✅

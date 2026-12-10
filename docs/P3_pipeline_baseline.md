@@ -5,6 +5,30 @@
 
 **Ești pe drumul critic:** în săptămâna 2 toată echipa rulează experimente cu codul tău. Dacă `train.py` întârzie, întârzie tot proiectul. Prioritatea zilelor Vin 4 – Lun 7 dec e un `train.py` care merge, chiar dacă nu e elegant.
 
+## Actualizare de la P4 (10 dec)
+
+Din LR range test (`src/lr_range_test.py`, rezultate în `rezultate/lr_range/`). Detalii și cifre: `docs/decizii.md`, D8.
+
+- **Valorile pentru `configs/`:**
+
+  | Parametru | CIFAR-10 (SmallCNN) | tweet, imdb (MLP) |
+  |---|---|---|
+  | batch | 128 | 64 |
+  | `lr0*` (LR-ul de pornire principal) | 0.03 | 0.05 |
+  | `lr_sigur` = `max_lr` la OneCycle | 0.1 | 0.2 |
+  | `lr_max` (plafonul) pentru schedulerele TCP | 1.0 | 1.0 |
+  | `alpha_epoca` | 0.1 | 0.2 |
+  | `thr` / `ema` / `cooldown` | 0.15 / 0.98 / 50 de pași | 0.15 / 0.98 / 50 de pași |
+
+  `thr`, `ema` și `cooldown` rămân cele din D2 până la rezultatele analizei de alarme false (P4, B5).
+- **`alpha_epoca` se convertește în `train.py`:** `make_scheduler(name, opt, lr0, **parametri_pe_pas(params, len(train_loader)))`, cu `parametri_pe_pas` din `src/schedulers/congestion.py`. Funcția transformă `alpha_epoca` → `alpha` (și `cooldown_epoca`, `warmup_epoca`, `K_epoca`, dacă apar).
+- **Două plafoane diferite (D8):** OneCycle primește un plafon sigur (`lr_sigur`), iar schedulerele TCP un plafon de 1.0, peste limita de instabilitate, ca AIMD să găsească singur limita prin congestii. Cu un plafon sub limită, AIMD ar deveni un LR constant.
+- **`SmallCNNTemporar` din `src/lr_range_test.py` să devină `SmallCNN` în `models.py`** (3 blocuri conv 32 → 64 → 128, fiecare cu ReLU + MaxPool2d(2), apoi Linear 2048 → 10). Altfel range test-ul pe CIFAR trebuie refăcut.
+- **Un run în plus în grilă, în E1 și E4:** ablația „AIMD cu `lr_max` = `lr_sigur`” (0.1 pe CIFAR, 0.2 pe tweet).
+- **La NaN/inf, rularea se oprește și e marcată divergentă** (D7, propunere de confirmat cu tine și cu P1: cum se marchează în CSV).
+- **Seed-ul rulării trebuie dat la `get_embedding_loaders(nume, batch_size, seed=seed)`.** Implicit e fix (12345), deci toate seed-urile ar avea aceeași ordine a batch-urilor.
+- **Dacă se schimbă batch-ul sau modelul, valorile de mai sus nu mai sunt valabile:** spune-mi și refac range test-ul (pe CPU, sentiment durează < 1 minut; CIFAR pe Colab).
+
 ---
 
 ## 1. Ce e deja făcut ✅

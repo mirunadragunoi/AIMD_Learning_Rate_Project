@@ -5,6 +5,19 @@
 
 Din barem, partea ta acoperă direct: **minim 5 articole** + ce s-a făcut până acum, **minim 2 metode de evaluare și comparație** și o mare parte din **rezultate**.
 
+## Actualizare de la P4 (10 dec)
+
+Detalii și cifre: `docs/decizii.md` (secțiunile „LR range test” și D8).
+
+- **Rezultate noi, disponibile pentru raport:**
+  - LR range test pe CIFAR-10, tweet și imdb: `rezultate/lr_range/*.csv` și `*.png`;
+  - simularea detectorului de congestie pe range test: pe CIFAR-10, 0 alarme false înainte de minim și prima alarmă cu 15 pași înaintea exploziei (LR 0.169 vs. 0.215); pe sentiment, alarme treptate de la LR ≈ 0.23, la ~23% din pași între LR 0.3 și 2.
+- **Ablația „AIMD cu plafon sigur”** (`lr_max` = `lr_sigur`; în E1 și E4) trebuie să apară în tabelele de rezultate, lângă AIMD cu plafon 1.0.
+- **Metrici în plus de luat în calcul în `analyze.py`:** numărul de congestii pe rulare (suma coloanei `congestion`) și LR-ul mediu la care apar congestiile (media `lr` pe rândurile cu `congestion` = 1).
+- **Smith (2017) e folosit acum direct în metodă** (LR range test pentru `lr_sigur` și `lr0*`), deci trebuie citat și în §4 Metode, nu doar în Related work.
+- **Analogia pentru cele două plafoane (D8):** în TCP, emițătorul trimite cel mult min(fereastra de congestie, fereastra anunțată de receptor). Fereastra de congestie (cwnd) vine din Jacobson (1988); fereastra receptorului (rwnd) e controlul de flux din TCP-ul original (RFC 793, 1981). Plafonul 1.0 ≈ rwnd (limită fixă, largă), AIMD ≈ cwnd. De verificat în surse înainte de citare.
+- **Metrica „rulări divergente”:** depinde de D7 (oprire la NaN), încă propunere; de stabilit cu P3 cum apare divergența în CSV.
+
 ---
 
 ## 1. Ce e deja făcut ✅

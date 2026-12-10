@@ -8,6 +8,14 @@ Mid-term-ul din 18 decembrie evaluează **planul proiectului și rezultatele pre
 - [ ] cât de des se fac update-urile intermediare
 - [ ] dacă există acces la GPU de la facultate
 
+## Actualizare de la P4 (10 dec)
+
+Direcții noi, din LR range test și simularea detectorului (`docs/decizii.md`, D8):
+
+- **Range test repetat în mai multe momente ale antrenării** (de ex. după 0, 5, 15, 30 de epoci, pornind din checkpoint): coboară limita de instabilitate pe parcurs? Legătură directă cu „edge of stability” (§4) – limita măsurată se poate compara cu 2 / cea mai mare valoare proprie a Hessianei. (P4 + P1)
+- **Sensibilitatea la plafon:** AIMD cu `lr_max` = 1.0 vs. ~2 × limita din range test vs. `lr_sigur`. (P4)
+- **Prag de detecție adaptat pe tipul de date:** pe CIFAR-10 instabilitatea e o „prăpastie” (0 alarme până lângă explozie), pe sentiment e treptată (alarme de la LR ≈ 0.23). Un singur `thr` pentru ambele poate fi prea sensibil pe unul sau prea lent pe celălalt. (P4)
+
 ---
 
 ## 0. Feedback-ul de la mid-term (de completat pe 18 dec)

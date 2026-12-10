@@ -7,6 +7,22 @@ Ce trebuie să conțină documentul, cine scrie fiecare parte și ce verificăm 
 - **Textul îl scriem noi.** Profesorii au cerut să nu folosim LLM-uri pentru raport („mai bine scrieți greșit și uman”). Schița spune *ce* trebuie să conțină fiecare secțiune, nu *cum* să fie formulat.
 - **Limba:** engleză sau română, oricare (ambele sunt acceptate), dar aceeași în tot documentul. Alegeți una acum.
 
+## Actualizare de la P4 (10 dec)
+
+Ce s-a schimbat în conținutul secțiunilor după LR range test. Cifrele: `docs/decizii.md` (D8, „LR range test”).
+
+- **§4.3 Alegerea parametrilor – procedura e acum concretă:**
+  - LR range test (Smith 2017) pe fiecare set → `lr_sigur` (sub limita de instabilitate) și `lr0*` (~1/3–1/4 din `lr_sigur`);
+  - `lr_sigur` = `max_lr` la OneCycle; plafon 1.0 pentru schedulerele TCP, peste limită (D8);
+  - `alpha_epoca` ≈ limita / 2, convertit pe pas cu `parametri_pe_pas()`.
+- **§5.5 Grila:** un run în plus, ablația „AIMD cu `lr_max` = `lr_sigur`”, în E1 și E4.
+- **§6 – subsecțiune nouă propusă: „Range test și comportamentul detectorului”** (P4). Figuri: `rezultate/lr_range/cifar10_s0_p1000.png`, `tweet_s0_p1000.png`, `imdb_s0_p1000.png` + tabelul cu alarmele detectorului din `decizii.md`.
+- **§7 – blocaje noi:**
+  - valorile depind de batch și de model; dacă se schimbă, range test-ul se reface;
+  - range test-ul e făcut o singură dată, la începutul antrenării;
+  - limita de instabilitate poate coborî în timpul antrenării (atunci apare NaN; vezi D7);
+  - pe sentiment, detectorul dă alarme mai devreme (de la LR ≈ 0.23, înainte de minimul loss-ului), iar pe CIFAR-10 abia lângă explozie.
+
 ---
 
 ## Ce cere baremul pentru raportul preliminar
