@@ -194,5 +194,91 @@ Detectorul din `congestion.py` simulat pe loss-ul brut (EMA 0.98 pornit de la pr
 | 10 dec | propunere pentru P3: `SmallCNNTemporar` din `lr_range_test.py` devine `SmallCNN` în `models.py`, ca range test-ul să rămână valabil | P3 | propunere |
 
 <!-- B4: LR range test – valori candidate -->
+### B5 – Alarme false la LR constant (10 dec, P4)
+
+Setup: `python -m src.analiza_alarme` (~3.5 min pe CPU). Antrenare cu LR **constant**, fără scheduler, SGD (momentum 0.9, weight decay 5e-4), seed-uri 0, 1, 2:
+- digits: MLP din `experiment_digits.py`, lr 0.01, 30 de epoci, batch 32 (45 de pași/epocă, 1.350 în total);
+- tweet: `MLPTemporar`, batch 64, lr 0.05 și 0.2, 20 de epoci (376 de pași/epocă, 7.520 în total);
+- imdb: `MLPTemporar`, batch 64, lr 0.05 și 0.2, 20 de epoci (351 de pași/epocă, 7.020 în total).
+
+Pe loss-ul brut salvat, detectorul e simulat cu clasa `AIMD` din `congestion.py` (`alpha` = 0, `warmup` = 20), deci logica e identică cu cea din antrenare. La LR constant, orice alarmă e falsă.
+
+Acuratețea pe validare la ultima epocă (medie ± std): digits 0.969 ± 0.002; tweet 0.683 ± 0.011 (lr 0.05), 0.665 ± 0.009 (lr 0.2); imdb 0.812 ± 0.004 (lr 0.05), 0.800 ± 0.011 (lr 0.2).
+
+Fișiere: `rezultate/alarme/rata_alarme_fara_cooldown.csv`, `rezultate/alarme/scaderi_cooldown50.csv`, `rezultate/alarme/rata_alarme.png` / `.pdf`. Rulările brute (15 CSV-uri în formatul comun, 5.4 MB): în `.gitignore`, pe Drive: *(link de completat)*.
+
+**a) Alarme false fără cooldown (% din pași, medie ± std pe 3 seed-uri)**
+
+| Set, LR | thr | ema 0.9 | ema 0.98 | ema 0.99 |
+|---|---|---|---|---|
+| digits, 0.01 | 0.1 | 27.93 ± 0.67 | 21.31 ± 0.27 | 15.70 ± 0.40 |
+| digits, 0.01 | 0.15 | 24.84 ± 0.21 | 19.23 ± 0.55 | 13.85 ± 0.38 |
+| digits, 0.01 | 0.25 | 19.83 ± 0.15 | 15.36 ± 0.70 | 11.26 ± 0.06 |
+| digits, 0.01 | 0.5 | 11.46 ± 0.75 | 8.96 ± 0.58 | 6.30 ± 0.37 |
+| tweet, 0.05 | 0.1 | 20.30 ± 0.30 | 19.35 ± 0.31 | 18.94 ± 0.15 |
+| tweet, 0.05 | 0.15 | 11.63 ± 0.18 | 10.86 ± 0.16 | 10.52 ± 0.16 |
+| tweet, 0.05 | 0.25 | 2.91 ± 0.09 | 2.56 ± 0.14 | 2.45 ± 0.14 |
+| tweet, 0.05 | 0.5 | 0.04 ± 0.02 | 0.01 ± 0.01 | 0.01 ± 0.01 |
+| tweet, 0.2 | 0.1 | 20.50 ± 0.05 | 19.53 ± 0.24 | 19.09 ± 0.13 |
+| tweet, 0.2 | 0.15 | 11.96 ± 0.03 | 11.29 ± 0.09 | 10.90 ± 0.09 |
+| tweet, 0.2 | 0.25 | 3.30 ± 0.11 | 2.85 ± 0.10 | 2.79 ± 0.10 |
+| tweet, 0.2 | 0.5 | 0.05 ± 0.03 | 0.04 ± 0.01 | 0.05 ± 0.01 |
+| imdb, 0.05 | 0.1 | 26.32 ± 0.54 | 25.42 ± 0.55 | 24.74 ± 0.61 |
+| imdb, 0.05 | 0.15 | 18.69 ± 0.66 | 17.83 ± 0.59 | 17.34 ± 0.55 |
+| imdb, 0.05 | 0.25 | 8.29 ± 0.21 | 7.80 ± 0.17 | 7.49 ± 0.19 |
+| imdb, 0.05 | 0.5 | 0.76 ± 0.03 | 0.61 ± 0.04 | 0.59 ± 0.02 |
+| imdb, 0.2 | 0.1 | 26.45 ± 0.16 | 25.54 ± 0.28 | 25.12 ± 0.25 |
+| imdb, 0.2 | 0.15 | 18.84 ± 0.28 | 17.98 ± 0.27 | 17.65 ± 0.29 |
+| imdb, 0.2 | 0.25 | 9.05 ± 0.38 | 8.53 ± 0.30 | 8.29 ± 0.33 |
+| imdb, 0.2 | 0.5 | 1.08 ± 0.04 | 0.94 ± 0.03 | 0.95 ± 0.04 |
+
+**b) Scăderi efective pe epocă cu cooldown 50 de pași (medie ± std pe 3 seed-uri)**
+
+| Set, LR | thr | ema 0.9 | ema 0.98 | ema 0.99 |
+|---|---|---|---|---|
+| digits, 0.01 | 0.1 | 0.78 ± 0.02 | 0.69 ± 0.02 | 0.59 ± 0.02 |
+| digits, 0.01 | 0.15 | 0.77 ± 0.03 | 0.69 ± 0.02 | 0.57 ± 0.03 |
+| digits, 0.01 | 0.25 | 0.73 ± 0.00 | 0.64 ± 0.02 | 0.53 ± 0.03 |
+| digits, 0.01 | 0.5 | 0.67 ± 0.00 | 0.58 ± 0.02 | 0.47 ± 0.03 |
+| tweet, 0.05 | 0.1 | 6.75 ± 0.00 | 6.62 ± 0.06 | 6.55 ± 0.04 |
+| tweet, 0.05 | 0.15 | 6.38 ± 0.05 | 6.20 ± 0.00 | 6.08 ± 0.05 |
+| tweet, 0.05 | 0.25 | 4.40 ± 0.11 | 3.98 ± 0.10 | 3.85 ± 0.04 |
+| tweet, 0.05 | 0.5 | 0.17 ± 0.06 | 0.03 ± 0.02 | 0.03 ± 0.02 |
+| tweet, 0.2 | 0.1 | 6.83 ± 0.02 | 6.68 ± 0.02 | 6.67 ± 0.02 |
+| tweet, 0.2 | 0.15 | 6.48 ± 0.09 | 6.28 ± 0.06 | 6.17 ± 0.10 |
+| tweet, 0.2 | 0.25 | 4.80 ± 0.11 | 4.32 ± 0.06 | 4.23 ± 0.12 |
+| tweet, 0.2 | 0.5 | 0.18 ± 0.09 | 0.17 ± 0.05 | 0.18 ± 0.02 |
+| imdb, 0.05 | 0.1 | 6.43 ± 0.02 | 6.35 ± 0.00 | 6.30 ± 0.00 |
+| imdb, 0.05 | 0.15 | 6.23 ± 0.06 | 6.13 ± 0.02 | 6.07 ± 0.05 |
+| imdb, 0.05 | 0.25 | 5.65 ± 0.04 | 5.55 ± 0.04 | 5.42 ± 0.02 |
+| imdb, 0.05 | 0.5 | 2.00 ± 0.11 | 1.63 ± 0.09 | 1.60 ± 0.00 |
+| imdb, 0.2 | 0.1 | 6.50 ± 0.00 | 6.45 ± 0.00 | 6.40 ± 0.00 |
+| imdb, 0.2 | 0.15 | 6.35 ± 0.04 | 6.30 ± 0.04 | 6.17 ± 0.05 |
+| imdb, 0.2 | 0.25 | 5.67 ± 0.06 | 5.48 ± 0.09 | 5.42 ± 0.05 |
+| imdb, 0.2 | 0.5 | 2.53 ± 0.17 | 2.17 ± 0.12 | 2.10 ± 0.08 |
+
+Maximul posibil cu cooldown 50 (o scădere la cel mult 51 de pași): digits 45 / 51 = 0.88 pe epocă; tweet 376 / 51 = 7.37; imdb 351 / 51 = 6.88.
+
+**Fapte:**
+- Cu `thr` 0.15 și `ema` 0.98 (D2), scăderile efective din zgomot sunt la 78% din maximul permis de cooldown pe digits (0.69 / 0.88), 84–85% pe tweet (6.20–6.28 / 7.37) și 89–92% pe imdb (6.13–6.30 / 6.88).
+- Pe sentiment, `ema` schimbă rata cu cel mult ~1.6 puncte procentuale; `thr` o schimbă de la ~19–26% (0.1) la 0.01–1.08% (0.5). Pe digits, și `ema` contează (de ex. la `thr` 0.15: 24.8% cu `ema` 0.9 vs. 13.9% cu 0.99).
+- LR-ul (0.05 vs. 0.2) schimbă puțin rata pe sentiment (cel mult ~0.8 puncte procentuale).
+- Rata de alarme crește pe parcursul antrenării (seed 0, `thr` 0.15, `ema` 0.98, fără cooldown):
+
+  | Set, LR | epoca 0 | epocile 1–2 | epocile 3–7 | ultimele 5 epoci |
+  |---|---|---|---|---|
+  | digits, 0.01 | 0.0% | 0.0% | 1.8% | 27.6% |
+  | tweet, 0.05 | 1.1% | 7.2% | 11.0% | 12.1% |
+  | tweet, 0.2 | 5.1% | 10.1% | 11.0% | 12.1% |
+  | imdb, 0.05 | 3.7% | 16.8% | 17.0% | 18.7% |
+  | imdb, 0.2 | 7.7% | 17.9% | 17.5% | 19.1% |
+
+  Pe digits, raportul std / medie al loss-ului pe batch crește de la 0.05 (epoca 0, loss 2.18) la 0.53 (ultimele 5 epoci, loss 0.085). Pe sentiment rămâne 0.11–0.21.
+
+**Comparație cu ce știam:**
+- digits: AIMD din `rezultate/toy/aimd_lr0.01_s0.csv` (`thr` 0.15, `ema` 0.98, cooldown 50): 22 de congestii în 30 de epoci = 0.73 pe epocă. La LR constant 0.01, aceeași setare dă 0.69 ± 0.02 scăderi false pe epocă.
+- CIFAR-10 (range test, D8): 0 alarme înainte de minim, prima la LR 0.169. Range test-ul acoperă ~2 epoci (763 de pași, 352 pe epocă), adică faza de început; nu există încă o rulare CIFAR la LR constant pe mai multe epoci.
+- sentiment (range test): 0 alarme sub LR 0.23 în pașii 20–765 (~2 epoci). La LR constant, alarmele false sunt rare în epoca 0 (1.1–7.7%) și ajung la 11–19% din epoca 1–2 încolo.
+
 <!-- B5: rata de alarme false -->
 <!-- B6: reglarea cu buget egal -->
