@@ -98,8 +98,8 @@ Aceasta este forma AIMD, aplicată însă per pondere și declanșată de concor
 
 Smith \cite{smith2017} propune cyclical learning rates (CLR): $\eta$ urcă și coboară periodic între \texttt{base\_lr} și \texttt{max\_lr}, cu o fereastră triunghiulară, aleasă de autor pentru că este cea mai simplă, alte forme (Welch, Hann) dând rezultate echivalente.
 % sursa: docs/literatura.md, Smith (§3.1, p. 2-3, arXiv v6)
-Tot acolo apare LR range test-ul (o rulare scurtă în care $\eta$ crește liniar, din care se citesc limitele), pe care îl vom folosi pentru $\eta_{\max}$.
-% sursa: docs/literatura.md, Smith (§3.3, p. 3-4, arXiv v6); proiectul: docs/PLAN.md §4
+Tot acolo apare LR range test-ul (o rulare scurtă în care $\eta$ crește liniar, din care se citesc limitele), pe care îl folosim, într-o variantă proprie descrisă mai jos, pentru a alege $\eta$-ul de pornire și plafonul lui OneCycle.
+% sursa: docs/literatura.md, Smith (§3.3, p. 3-4, arXiv v6); proiectul: docs/decizii.md D8 (r. 173-178), docs/PLAN.md §4 (r. 73-76)
 Autorul afirmă că metoda „practically eliminates the need to tune the learning rate” și, comparând cu o politică ce doar scade $\eta$, consideră rezultatul o dovadă că atât creșterea, cât și scăderea sunt esențiale pentru beneficiile CLR \cite{smith2017}.
 % sursa: docs/literatura.md, Smith (§1, p. 1; p. 5, arXiv v6)
 Spre deosebire de AIMD, CLR este un program fixat în timp, care nu reacționează la loss.
@@ -115,8 +115,8 @@ Restarturile SGDR sunt declanșate de ceas; autorii menționează însă o schem
 
 Alte direcții sunt warmup-ul pentru antrenarea cu mini-batch-uri mari \cite{goyal2017} și adaptarea online a learning rate-ului prin hypergradient descent \cite{baydin2018}.
 % sursa: titluri + abstractele arXiv 1706.02677 („develop a new warmup scheme”) și 1703.04782 (verificate 5 dec, docs/verificare_surse.md:368+, rândul 103)
-Smith și Topin \cite{smithtopin2019} studiază antrenarea foarte rapidă cu learning rate-uri mari („super-convergence”) și definesc politica 1cycle ca o modificare a CLR: un singur ciclu (în care, ca în CLR, $\eta$ crește și apoi scade liniar), mai scurt decât numărul total de iterații, după care learning rate-ul scade cu câteva ordine de mărime sub valoarea inițială pentru iterațiile rămase. Baseline-ul nostru OneCycle va folosi implementarea \texttt{OneCycleLR} din PyTorch (plan, P3: \texttt{docs/P3\_pipeline\_baseline.md:87}), care urmează aceeași idee, dar ai cărei parametri impliciți diferă (anelare cosinus, LR inițial $\eta_{\max}/25$, momentum ciclat invers față de LR).
-% sursa: https://docs.pytorch.org/docs/2.15/generated/torch.optim.lr_scheduler.OneCycleLR.html (anneal_strategy='cos', div_factor=25.0, momentum ciclat invers); docs/P3_pipeline_baseline.md:87; docs/verificare_surse.md:687+
+Smith și Topin \cite{smithtopin2019} studiază antrenarea foarte rapidă cu learning rate-uri mari („super-convergence”) și definesc politica 1cycle ca o modificare a CLR: un singur ciclu (în care, ca în CLR, $\eta$ crește și apoi scade liniar), mai scurt decât numărul total de iterații, după care learning rate-ul scade cu câteva ordine de mărime sub valoarea inițială pentru iterațiile rămase. Baseline-ul nostru OneCycle va folosi implementarea \texttt{OneCycleLR} din PyTorch (plan, P3: \texttt{docs/P3\_pipeline\_baseline.md:111}), care urmează aceeași idee, dar ai cărei parametri impliciți diferă (anelare cosinus, LR inițial $\eta_{\max}/25$, momentum ciclat invers față de LR).
+% sursa: https://docs.pytorch.org/docs/2.15/generated/torch.optim.lr_scheduler.OneCycleLR.html (anneal_strategy='cos', div_factor=25.0, momentum ciclat invers); docs/P3_pipeline_baseline.md:111; docs/verificare_surse.md:687+
 \todo{DECIZIE P3: parametrii OneCycleLR (implicit: cos, div\_factor=25, pct\_start=0.3; alternativ: anneal\_strategy='linear', div\_factor 3--4, three\_phase=True, ca la Smith \& Topin) -- de declarat în raport.}
 % sursa: docs/literatura.md, Smith & Topin (arXiv v3, §3, p. 3): „always use one cycle that is smaller than the total number of iterations/epochs and allow the learning rate to decrease several orders of magnitude less than the initial learning rate for the remaining iterations”; ciclul CLR liniar, p. 3
 % NU descriem direcția momentum-ului ciclic și nici o fază „annihilation”: nu apar în v3 (docs/verificare_surse.md:552+, r. 271, 274).
@@ -124,7 +124,12 @@ Limita maximă a ciclului este valoarea de la vârful curbei din LR range test, 
 % sursa: docs/literatura.md, Smith & Topin (arXiv v3, p. 3: „The learning rate at this peak is the largest value ... dividing the maximum by a factor of 3 or 4”)
 În această versiune vârful este cel al acurateței pe test \cite{smithtopin2019}, în timp ce în Smith (2017) maximul este punctul în care creșterea acurateței încetinește, devine „ragged” sau acuratețea începe să scadă \cite{smith2017}.
 % sursa: docs/literatura.md, Smith & Topin (Fig. 2a, p. 3) vs Smith 2017 (arXiv v6, p. 3-4: „slows, becomes ragged, or starts to fall”)
-\todo{DECIZIE: criteriul pentru max\_lr în LR range test — vârful acurateței pe test (Smith \& Topin) sau punctul unde acuratețea „becomes ragged / starts to fall” (Smith 2017); de stabilit cu P4 (lr\_range\_test.py)}
+Criteriul ales de P4 (decizia D8, încă de anunțat echipei) nu este niciunul dintre acestea, pentru că se uită la loss, nu la acuratețe: $\eta$ crește exponențial, loss-ul de antrenare este netezit cu o medie exponențială (factor 0.98), iar \texttt{lr\_sigur} este ales sub limita de instabilitate observată pe curbă (CIFAR-10: 0.1, cu limita la circa 0.17 și explozia la circa 0.21; tweet și imdb: 0.2, sub minimul curbei netezite, 0.40, respectiv 0.60, pentru a compensa întârzierea mediei).
+Valoarea de pornire \texttt{lr0*} este circa 1/3--1/4 din \texttt{lr\_sigur} (0.03, respectiv 0.05), aceeași proporție ca regula empirică pe care Smith o dă, ca alternativă, pentru limita minimă a ciclului (\texttt{base\_lr} = 1/3 sau 1/4 din \texttt{max\_lr}) \cite{smith2017} și pe care Smith și Topin o reiau \cite{smithtopin2019}; la ei însă \texttt{max\_lr} vine din curba de acuratețe, nu din cea de loss. OneCycle primește $\eta_{\max}$ = \texttt{lr\_sigur}.
+% sursa: docs/decizii.md, „LR range test – sentiment” (r. 97, 109-110), „LR range test – CIFAR-10” (r. 144, 167-168), D8 (r. 173-178), status D8 la r. 21; src/lr_range_test.py (P4)
+% verificat în rezultate/lr_range/cifar10_s0_p1000.csv: minim netezit la pasul 710 (LR 0.0944), primul loss brut > 2.0 la pasul 746 (LR 0.169), salt la pasul 761 (LR 0.215);
+%   rezultate/lr_range/tweet_s0_p1000.csv: minim netezit la LR 0.403; imdb_s0_p1000.csv: minim netezit la LR 0.604; netezirea = EMA 0.98 cu corecție de bias (recalculată din loss_brut)
+% regula 1/3-1/4: Smith 2017 (arXiv v6, §3.3, p. 4: «Alternatively, ... set base lr to 1/3 or 1/4 of max lr»); aceeași regulă la Smith & Topin (v3, §3, p. 3)
 
 \subsection{Arheologia ideii}
 \label{sec:related:istoric}

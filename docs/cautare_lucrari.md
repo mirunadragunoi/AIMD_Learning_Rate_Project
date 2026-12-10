@@ -287,3 +287,22 @@ Jurnalul descărcărilor și al căutărilor. Notițele sunt în `docs/literatur
   - Smith & Topin (SPIE).
 - Direcția momentum-ului ciclic în 1cycle (nu e formulată în arXiv v3); termenul „annihilation” nu apare în v3.
 - Nota Jacobson 1990.
+
+---
+
+## 8. Runda 4 (2026-12-10): verificarea analogiei plafon 1.0 ≈ rwnd, AIMD ≈ cwnd (D8)
+
+Notițele sunt în `docs/verificare_analogie_rwnd_cwnd.md`. Am descărcat doar surse primare; nu am făcut căutări web.
+
+| # | Data | Sursă | Ce | Rezultat |
+|---|---|---|---|---|
+| F12 | 2026-12-10 | rfc-editor.org | https://www.rfc-editor.org/rfc/rfc793.txt | HTTP 200, text complet |
+| F13 | 2026-12-10 | rfc-editor.org | https://www.rfc-editor.org/info/rfc793 | HTTP 200 (după 301 la `/info/rfc793/`); „Obsoleted by RFC 9293” |
+| F14 | 2026-12-10 | Crossref | https://api.crossref.org/works/10.17487/rfc0793 | 1 înregistrare: DOI 10.17487/rfc793, J. Postel, „RFC Editor”, 1981-09 |
+| F15 | 2026-12-10 | ee.lbl.gov | https://ee.lbl.gov/papers/congavoid.pdf | HTTP 200, PDF 25 p., text extras cu PDFKit |
+| F16 | 2026-12-10 | rfc-editor.org | https://www.rfc-editor.org/rfc/rfc5681.txt | HTTP 200 (descărcat din nou) |
+
+Căutări în text (fără motor de căutare):
+- `rwnd`: RFC 793 – 0 apariții; Jacobson LBL – 0; RFC 5681 – prezent (definit în §2, p. 3).
+- „receive window”: RFC 793 – apare (`RCV.WND`, §3.2, p. 19 și altele).
+- „minimum of … advertised window and cwnd”: Jacobson LBL – 3 apariții (p. 4, p. 11, p. 20).

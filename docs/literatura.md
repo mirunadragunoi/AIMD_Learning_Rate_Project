@@ -93,7 +93,7 @@ Observație pentru `refs.bib` – **aplicat**: paginile 331–342 ale lui `batti
   - Pe ResNet / Stochastic Depth / DenseNet (medie pe 5 rulări), CLR dă acuratețe similară sau mai bună decât LR fix (Tabelul 4, p. 6).
   - Cu metode adaptive (Adam, RMSprop etc.), beneficiul CLR e uneori redus (Tabelul 3, p. 5).
 - **Legătura cu proiectul nostru:**
-  - Proiectul folosește LR range test-ul pentru `lr_max` (`PLAN.md`, Setup experimental) – metoda e din §3.3 (p. 3–4).
+  - Proiectul folosește LR range test-ul (variantă proprie, pe loss) pentru `lr_sigur` și `lr0*` (`docs/decizii.md`, D8) – metoda e din §3.3 (p. 3–4).
   - CLR e un program **fix** (nu reacționează la loss); AIMD din proiect schimbă LR-ul **în funcție de un semnal**. Ambele au faze de creștere și de scădere a LR-ului.
   - Afirmația „this cyclical learning rate (CLR) method practically eliminates the need to tune the learning rate” (§1, p. 1) privește aceeași întrebare ca ipoteza de sensibilitate la lr0 a proiectului.
   - Smith compară CLR cu metode adaptive și scrie că „CLR is likely most similar to the SGDR method” (§2, p. 2).
@@ -278,7 +278,7 @@ Observație pentru `refs.bib` – **aplicat**: paginile 331–342 ale lui `batti
   - Câștigul crește când datele de antrenare sunt puține (Tabelul 1, p. 6; §6, p. 9).
   - Weight decay de `10^−3` „prevents super-convergence” (supliment, p. 18).
 - **Legătura cu proiectul nostru:**
-  - OneCycle e baseline în proiect și primește același `lr_max` din LR range test ca AIMD (`PLAN.md`, Setup experimental).
+  - OneCycle e baseline în proiect și primește `max_lr` = `lr_sigur` din LR range test; schedulerele TCP au plafonul `lr_max` = 1.0 (`docs/decizii.md`, D8, decis de P4, de anunțat echipei).
   - Definiția lui `max_lr` diferă între articole:
     - Smith & Topin (v3, p. 3): vârful acurateței;
     - Smith 2017 (p. 3–4): punctul în care acuratețea „slows, becomes ragged, or starts to fall”.

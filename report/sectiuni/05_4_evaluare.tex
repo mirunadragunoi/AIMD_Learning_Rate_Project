@@ -1,10 +1,11 @@
 % =====================================================================
-% §5.4 Evaluare (P1) -- DRAFT, 5 dec 2026
+% §5.4 Evaluare (P1) -- DRAFT, 5 dec 2026, actualizat 10 dec 2026
 % Se include cu \input{sectiuni/05_4_evaluare}, în interiorul §5 Setup experimental. Fără preambul.
 % Pachete: todonotes (\todo), amsmath.
 % Specificația completă (sursa de adevăr comună cu codul): docs/evaluare.md, care descrie src/analyze.py.
 % Valorile numerice din această secțiune sunt PARAMETRI ai metodei, nu rezultate; fiecare are în comentariu
-% linia din cod sau din PLAN.md de unde vine. Nu conține rezultate (acestea așteaptă datele CIFAR).
+% linia din cod, din PLAN.md sau din decizii.md de unde vine. Nu conține rezultate (acestea așteaptă datele CIFAR).
+% Numerele de rând analyze.py:N se referă la versiunea necomisă din 10 dec (1436 de rânduri, versiunea finală).
 % Notația raportului: \eta = LR, \alpha, \beta, \theta (docs/OVERLEAF_SCHITA.md).
 % Etichete presupuse, de aliniat cu secțiunile colegilor: sec:setup (§5, P3), sec:metode (§4, P4).
 % =====================================================================
@@ -14,77 +15,93 @@
 
 \paragraph{Ce comparăm.}
 O rulare este identificată prin setul de date, model, metoda de learning rate, valoarea inițială lr0 și seed.
-% sursa: src/analyze.py (CHEIE = dataset, model, method, lr0, seed)
-Pentru fiecare set de date și model, fiecare metodă rulează pe grila lr0 $\in \{10^{-4}, 10^{-3}, 10^{-2}, 10^{-1}, 1\}$, cu seed-urile 0, 1 și 2.
-% sursa: docs/PLAN.md §4 (Setup experimental)
+% sursa: src/analyze.py:33 (CHEIE = dataset, model, method, lr0, seed)
+Grila lr0 este $\{10^{-4}, 10^{-3}, 10^{-2}, 10^{-1}, 1\}$, iar seed-urile sunt 0, 1 și 2. În grila propusă de P3 pentru mid-term, fiecare metodă rulează pe toată grila cu trei seed-uri doar pe tweet și imdb; pe CIFAR-10, grila lr0 se rulează cu un singur seed, iar rulările cu trei seed-uri folosesc doar lr0*.
+% sursa: docs/PLAN.md §4 (r. 70-71); docs/decizii.md D5; docs/P3_pipeline_baseline.md:147-151 (E1-E5)
+Fiecare nume de metodă din CSV-uri este o metodă separată, cu rând propriu în tabele; ablația „AIMD cu $\eta_{\max}$ = \texttt{lr\_sigur}” nu este niciodată unită cu AIMD și apare imediat după el.
+% sursa: src/analyze.py:46-49 (ABLATIE_AIMD, nume provizoriu), :559-589 (parinte, ordine_metode), DEFINITII :185-187
 Fiecare rulare scrie un CSV în formatul comun al echipei (§\ref{sec:setup}), cu \texttt{val\_loss} și \texttt{val\_acc} doar pe ultimul rând al fiecărei epoci.
-% sursa: docs/PLAN.md §3 (Formatul de log)
-Înainte de orice calcul, scriptul de analiză verifică fiecare fișier și se oprește cu lista completă a erorilor dacă unul încalcă convenția: o celulă goală înseamnă „neevaluat”, o valoare nefinită reală se scrie literal \texttt{nan}/\texttt{inf}, iar \texttt{train\_loss}, \texttt{lr}, \texttt{step} și \texttt{epoch} nu sunt niciodată goale.
-Sunt respinse și textul care nu se poate citi ca număr, valorile neîntregi în \texttt{seed}, \texttt{step}, \texttt{epoch} și \texttt{congestion}, rândurile în care doar una dintre \texttt{val\_loss} și \texttt{val\_acc} este scrisă, valorile în \texttt{val\_*} sau \texttt{test\_acc} pe un rând care nu încheie o epocă, pașii repetați și epocile care scad.
+% sursa: docs/PLAN.md §3 (Formatul de log); docs/decizii.md D3
+Înainte de orice calcul, scriptul de analiză verifică fiecare fișier și se oprește cu lista tuturor erorilor găsite dacă unul încalcă convenția: o celulă goală înseamnă „neevaluat”, o valoare nefinită reală se scrie literal \texttt{nan}/\texttt{inf}, iar \texttt{train\_loss}, \texttt{lr}, \texttt{step} și \texttt{epoch} nu sunt niciodată goale.
+Sunt respinse și textul care nu se poate citi ca număr, valorile neîntregi în \texttt{seed}, \texttt{step}, \texttt{epoch} și \texttt{congestion}, o valoare \texttt{congestion} goală sau diferită de 0/1, rândurile în care doar una dintre \texttt{val\_loss} și \texttt{val\_acc} este scrisă, valorile în \texttt{val\_*} sau \texttt{test\_acc} pe un rând care nu încheie o epocă, pașii repetați și epocile care scad.
 Epocile fiecărei rulări încep de la 0 și sunt consecutive; altfel este o eroare de validare, deoarece time-to-accuracy se calculează ca indicele epocii plus 1.
 O epocă fără validare este permisă doar ca ultima epocă a rulării (rularea tăiată, de mai jos).
-% sursa: src/analyze.py, valideaza_csv (r. 162-251; G1 r. 216-225, G3 r. 226-231, R1 r. 232-236, ultima epocă r. 239-244); DEFINITII (r. 76); docs/evaluare.md §2
+% sursa: src/analyze.py, valideaza_csv (r. 240-337; goale r. 277-280, numerice r. 281-283, întregi și congestion 0/1 r. 284-293,
+%        val_loss/val_acc r. 294-296, G1 r. 302-311, G3 r. 312-317, R1 r. 318-322, ultima epocă r. 325-330, rânduri interioare r. 331-336);
+%        incarca_tot (r. 351-394); DEFINITII (r. 92-100); docs/evaluare.md §2
 % R1 (epocile încep de la 0) = decizia lui Alin, 6 dec 2026, implementată.
 
-\paragraph{Rulări divergente și incomplete.}
+\paragraph{Rulări divergente, oprite și incomplete.}
 O rulare este \emph{divergentă} dacă este adevărat cel puțin unul dintre criterii:
 (i) \texttt{train\_loss} este nefinit la vreun pas sau \texttt{val\_loss} este nefinit la finalul unei epoci;
 (ii) \texttt{val\_acc} este scris \texttt{nan} la ultima epocă completă;
 (iii) \texttt{val\_acc} la ultima epocă completă este cel mult nivelul șansei plus o marjă, $\texttt{val\_acc} \le 1/K + 0.10$, unde $K$ este numărul de clase, cu o toleranță de $10^{-6}$ pentru zgomotul de reprezentare float32.
-% sursa: src/analyze.py, rulari (r. 357-401); marja implicită --marja 0.10 (r. 933); TOL_ACC = 1e-6 (r. 61)
+% sursa: src/analyze.py, rulari (r. 452-543; criteriile r. 484-492); marja implicită --marja 0.10 (r. 1222); TOL_ACC = 1e-6 (r. 72)
 Divergența se decide pe \texttt{train\_loss}, \texttt{val\_loss} și \texttt{val\_acc}, niciodată pe \texttt{test\_acc}.
-O rulare divergentă nu este scoasă: acuratețea ei este înlocuită cu nivelul șansei în mediile și minimele acurateței finale, în ținta de time-to-accuracy și la selecția lui lr0 (aria sub curbă și time-to-accuracy per rulare folosesc \texttt{val\_acc} brut).
-% sursa: src/analyze.py, rulari (val_acc_c, acc = sansa daca divergenta), docs/evaluare.md §4
-O rulare oprită la mijlocul unei epoci (celula \texttt{val\_acc} goală pe ultimul rând al rulării) sau cu mai puține epoci complete decât cele planificate este \emph{incompletă}, nu divergentă: se evaluează la ultima epocă completă, rămâne în tabele și este numărată separat.
-% sursa: src/analyze.py, rulari (r. 413, incompleta); DEFINITII (r. 90-95)
-\todo{DECIZIE: rulările incomplete rămân în analiză, evaluate la ultima epocă completă (comportamentul actual), sau se exclud și se re-rulează?}
+O rulare divergentă nu este scoasă: acuratețea ei este înlocuită cu nivelul șansei în mediile și minimele acurateței finale, în ținta de time-to-accuracy și la selecția lui lr0, iar la time-to-accuracy per rulare contează mereu ca „neatinsă”.
+% sursa: src/analyze.py, rulari (val_acc_c, acc = sansa daca divergenta, r. 499-500); time_to_accuracy (r. 718-719, TTA_DIVERGENT_NEATINS r. 82); DEFINITII r. 113-118
+Propunerea D7 a lui P4, încă neaprobată de echipă, oprește antrenarea la primul loss nefinit.
+% sursa: docs/decizii.md:20, :84-89 (D7, status „propunere”)
+În formatul pe care îl citește analiza, o astfel de rulare are pe ultimul rând \texttt{train\_loss} scris literal \texttt{nan}/\texttt{inf}, iar celulele de validare \texttt{nan} sau goale, fără nicio coloană nouă; analiza o tratează ca \emph{oprită}, deci divergentă (criteriul (i)), nu ca incompletă.
+% sursa: src/analyze.py, epoci (r. 404-429; oprire r. 422-428), rulari (oprita_nefinit r. 494, incompleta r. 513); DEFINITII r. 103-105
+O rulare tăiată la mijlocul unei epoci (celula \texttt{val\_acc} goală pe ultimul rând, de exemplu la un timeout), cu \texttt{train\_loss} finit, sau cu mai puține epoci complete decât numărul planificat $E$, este \emph{incompletă}, ceea ce nu o face divergentă: rămâne în analiză, se evaluează la ultima epocă completă și este numărată separat (\texttt{n\_incomplete}).
+% sursa: src/analyze.py, rulari (r. 513), divergente (r. 619-631); DEFINITII r. 119-123
+O rulare tăiată care este totodată divergentă doar prin acuratețe nu este completată cu șansa pe epocile lipsă și este semnalată pentru re-rulare (\texttt{taiata\_divergenta\_reluare}), pentru că după una sau două epoci criteriul (iii) nu deosebește o divergență de un început lent, iar completarea ar fi discontinuă (0.199 față de 0.201 la a doua epocă mută aria cu circa 0.07).
+% sursa: src/analyze.py, rulari (r. 518-520, 533-538), divergente (n_taiate_div_reluare, r. 627); reviews/2026-12-10_stats.md, finding 1 și runda 2 (F1)
 Numărul de rulări divergente per metodă este el însuși o metrică de stabilitate.
 
 \paragraph{Metrici.}
-Folosim cinci măsuri, toate calculate de \texttt{src/analyze.py}:
+Folosim șase măsuri, toate calculate de \texttt{src/analyze.py}:
 \begin{enumerate}
   \item \textbf{Acuratețea finală}: \texttt{test\_acc} la ultima epocă completă dacă CSV-urile au această coloană, altfel \texttt{val\_acc}, iar tabelele spun explicit care dintre ele este folosită; raportăm media $\pm$ abaterea standard (cu $n-1$ la numitor) pe seed-uri.
-  % sursa: src/analyze.py, metrica_finala (r. 337-341), _medie_std (ddof=1, r. 437-440)
+  % sursa: src/analyze.py, metrica_finala (r. 432-436), _medie_std (ddof=1, r. 596-599)
   \todo{DECIZIE (echipă): coloana test\_acc nu este încă în formatul din PLAN.md §3; până la adăugarea ei, numerele finale sunt pe validare și trebuie etichetate „pe validare”.}
   \item \textbf{Time-to-accuracy}: prima epocă (numărată de la 1) de la care \texttt{val\_acc} rămâne peste o țintă până la ultima epocă completă. Ținta este $0.9 \times$ cea mai bună acuratețe finală medie pe validare a unui baseline (maximul peste baseline-uri și lr0, pe același set de date și model) și se calculează doar pe validare.
-  % sursa: src/analyze.py, tinta_tta (r. 497-513), epoca_stabila (r. 516-526); prag implicit --prag 0.9 (r. 931)
-  Raportăm fracția de rulări care ating ținta și media și mediana cenzurate, în care o rulare care nu atinge ținta primește valoarea $E+1$, unde $E$ este numărul planificat de epoci. Media calculată doar pe rulările care ating ținta apare separat, etichetată ca medie condiționată, pentru că favorizează metodele care eșuează des.
-  % sursa: src/analyze.py, time_to_accuracy (r. 529-573); revizia statistică locală (5 dec) S3
-  \item \textbf{Aria sub curba de validare}: media \texttt{val\_acc} pe toate epocile rulării, ca măsură comună a vitezei și a stabilității.
-  % sursa: src/analyze.py, aria_sub_curba (r. 576-586)
-  O epocă finală tăiată, fără validare, contează în arie la nivelul șansei.
-  % sursa: src/analyze.py, epoci (r. 318-334) + aria_sub_curba; revizia statistică locală (5 dec), exemplul AUC
-  \todo{DECIZIE: aria sub curbă numără epoca finală tăiată a unei rulări incomplete ca epocă la nivelul șansei (de ex., cu 10 clase, epocile 0.5 și 0.9 plus o a treia tăiată dau 0.50 în loc de 0.70), ceea ce penalizează rulările incomplete, contrar regulii „incompletă nu înseamnă divergentă”. Variante: aria doar pe epocile complete, sau păstrăm penalizarea și o spunem explicit (revizia statistică locală (5 dec)).}
+  % sursa: src/analyze.py, tinta_tta (r. 660-676), epoca_stabila (r. 679-689); prag implicit --prag 0.9 (r. 1220)
+  Raportăm fracția de rulări care ating ținta și media și mediana cenzurate, în care o rulare care nu atinge ținta primește valoarea $E+1$. Orice rulare divergentă contează ca „neatinsă”, iar o rulare oprită (D7) primește nivelul șansei pe fiecare epocă planificată lipsă. Media calculată doar pe rulările care ating ținta apare separat, etichetată ca medie condiționată, pentru că favorizează metodele care eșuează des.
+  % sursa: src/analyze.py, time_to_accuracy (r. 692-741; neatins r. 718-719; E+1 r. 720), epoci_completate (r. 744-757); revizia statistică locală (5 dec) S3
+  \item \textbf{Aria sub curba de validare}: media \texttt{val\_acc} pe epocile complete ale rulării, ca măsură comună a vitezei și a stabilității; o epocă finală tăiată nu intră (de exemplu, cu 10 clase, epocile 0.5 și 0.9 plus o a treia tăiată dau 0.70).
+  % sursa: src/analyze.py, aria_sub_curba (r. 760-784); DEFINITII r. 142-149
+  O rulare oprită (D7) primește nivelul șansei pe fiecare epocă planificată lipsă, deci media se face pe $E$ epoci și o metodă instabilă nu este avantajată de faptul că s-a oprit devreme. O rulare divergentă care a terminat toate epocile intră cu \texttt{val\_acc} brut.
+  % sursa: src/analyze.py, rulari (COMPLETARE_SANSA, r. 78, 514-517), epoci_completate (r. 744-757); reviews/2026-12-10_stats.md, runda 2 (F1, F4)
   \item \textbf{Robustețea la lr0}: pentru fiecare metodă, media pe seed-uri a acurateței finale la fiecare lr0, apoi media și minimul acestor valori peste grilă, împreună cu lr0 la care apare minimul. Aceasta este măsura directă pentru a doua întrebare a proiectului.
-  % sursa: src/analyze.py, robustete_lr0 (r. 474-487)
-  \item \textbf{Numărul de rulări divergente și incomplete} per metodă, pe criterii.
-  % sursa: src/analyze.py, divergente (r. 460-471)
+  % sursa: src/analyze.py, robustete_lr0 (r. 634-647)
+  \item \textbf{Numărul de rulări divergente, oprite și incomplete} per metodă, pe criterii.
+  % sursa: src/analyze.py, divergente (r. 619-631)
+  \item \textbf{Congestiile}: per rulare, numărul de congestii (suma coloanei \texttt{congestion}), rata la 1000 de pași logați și $\eta$ mediu la congestie, măsurat ca $\eta$ de pe rândul \emph{anterior} scăderii; rulările fără congestii sunt excluse din această medie și numărate separat.
+  % sursa: src/analyze.py, congestii_per_rulare (r. 787-805), tabel_congestii (r. 808-840; n_fara_congestii r. 825-827); DEFINITII r. 150-158
+  Măsura presupune că $\eta$ este logat după pasul schedulerului, ca în \texttt{src/experiment\_digits.py}; pentru \texttt{train.py} acest lucru trebuie încă confirmat.
+  % sursa: src/experiment_digits.py:142 (on_batch_end), :145 (log get_lr()); train.py nu există încă: NEVERIFICAT
 \end{enumerate}
 
 \paragraph{Două comparații, raportate separat.}
 \emph{Grid-wide (toate lr0)}: fiecare metodă este evaluată pe toate rulările din grilă, deci rezultatul măsoară performanța medie fără reglarea lui lr0 și include sensibilitatea la lr0.
 \emph{Tuned lr0 (selectat pe validare)}: pentru fiecare metodă și seed alegem lr0 cu cea mai bună \texttt{val\_acc} finală (rulările divergente contează ca șansă; la egalitate alegem cel mai mic lr0) și raportăm acuratețea finală a rulării alese, pe test dacă există \texttt{test\_acc}.
-% sursa: src/analyze.py, selectie_tuned_lr0 (r. 743-765), tabel_tuned_lr0 (r. 768-779)
+% sursa: src/analyze.py, selectie_tuned_lr0 (r. 1024-1046), tabel_tuned_lr0 (r. 1049-1060)
 Cele două comparații răspund la întrebări diferite: prima la „cât de mult contează lr0”, a doua la „cât de bună e metoda când lr0 e ales bine”. Nu le combinăm într-un singur clasament.
 Dacă \texttt{test\_acc} lipsește, la comparația tuned lr0 este selectat și raportat pe același split de validare, iar estimarea este optimistă.
-% sursa: src/analyze.py, main (r. 1015-1017)
+% sursa: src/analyze.py, _analizeaza (r. 1338-1340)
 
 \paragraph{Teste statistice.}
-Comparăm fiecare metodă cu o metodă de referință, separat pentru fiecare set de date și model, cu un t-test pereche și cu testul Wilcoxon signed-rank, ambele bilaterale.
-% sursa: src/analyze.py, test_pereche (r. 645-705), _compara (r. 708-734)
-\todo{DECIZIE: care este testul principal, t-test pereche sau Wilcoxon? Trebuie fixat înainte de rezultate (revizia statistică locală, S9).}
-\todo{DECIZIE: metoda de referință pentru afirmația principală: cosine sau OneCycle (cu același $\eta_{\max}$)? Implicit în cod: cosine.}
+Comparăm fiecare metodă cu metoda de referință, cosine, separat pentru fiecare set de date și model; testul primar este Wilcoxon signed-rank, iar t-testul pereche este raportat ca test secundar, ambele bilaterale.
+% sursa: src/analyze.py, --referinta implicit cosine (r. 1218); test_pereche (r. 899-959), _compara (r. 968-1008); COLOANE_TESTE, Wilcoxon înaintea t-testului (r. 1011-1015); DEFINITII r. 161-162
+Referința (cosine) și testul primar (Wilcoxon) au fost fixate de P1 pe 10 decembrie, înainte de orice rezultat CIFAR, ca să nu poată fi alese după ce vedem p-urile; pe digits, unde nu există cosine, tabelele de verificare folosesc referința constant.
+% sursa: docs/evaluare.md §12; rezultate/tabele/teste_gridwide_toy_grila.csv (referinta = constant)
 În comparația grid-wide perechile sunt (seed, lr0); în comparația tuned lr0 perechile sunt seed-urile.
-Testul Wilcoxon elimină diferențele nule; dacă nu există valori egale între diferențele nenule în valoare absolută, p este exact, altfel folosim aproximarea normală și marcăm p ca aproximativ.
-% sursa: src/analyze.py, test_pereche (r. 675-690), wilcoxon_exact (r. 617-642); exact până la 50 de diferențe nenule (WILCOXON_EXACT_MAX, r. 614)
-T-testul se calculează pe diferențele nerotunjite; dacă diferențele sunt practic constante (abatere standard sub $10^{-6}$), statistica t nu este definită, iar rezultatul este marcat ca degenerat, fără p.
-% sursa: src/analyze.py, test_pereche (r. 691-701)
-Corectăm p-urile cu metoda Holm peste metodele comparate cu referința, separat pentru fiecare set de date și model, pentru fiecare test și pentru fiecare dintre cele două comparații; mărimea familiei este fixă, iar un p lipsă se numără ca $p = 1$.
-% sursa: src/analyze.py, holm (r. 591-606), _compara (r. 725-728)
+Testul Wilcoxon elimină diferențele nule (spre deosebire de varianta descrisă de Demšar, care împarte rangurile diferențelor nule între cele două sume \cite{demsar2006}); dacă rămân cel mult 50 de diferențe nenule fără valori egale în valoare absolută, p este exact, altfel folosim aproximarea normală și marcăm p ca aproximativ.
+% sursa: src/analyze.py, test_pereche (r. 929-944), wilcoxon_exact (r. 871-896); WILCOXON_EXACT_MAX = 50 (r. 868)
+T-testul se calculează pe diferențele nerotunjite; dacă diferențele sunt practic constante (abatere standard sub $10^{-6}$), statistica t nu este definită, iar rezultatul este marcat ca degenerat, fără p (p = 1 dacă toate diferențele sunt 0).
+% sursa: src/analyze.py, test_pereche (r. 945-955)
+Corectăm p-urile cu metoda Holm \cite{demsar2006} peste metodele comparate cu referința, separat pentru fiecare set de date și model, pentru fiecare test și pentru fiecare dintre cele două comparații; mărimea familiei este fixă, iar un p lipsă se numără ca $p = 1$.
+Familia principală nu conține variantele (de exemplu ablația AIMD cu $\eta_{\max}$ = \texttt{lr\_sigur}); acestea formează o familie Holm separată, în care fiecare variantă este comparată cu metoda-părinte și cu referința.
+% sursa: src/analyze.py, holm (r. 845-860), _compara (familii r. 981-989, Holm r. 998-1002); FAMILIE_FARA_VARIANTE (r. 84); DEFINITII r. 175-181
+% valorile implicite din analyze.py:78-84 (COMPLETARE\_SANSA, EPOCI\_OBLIGATORII, TTA\_DIVERGENT\_NEATINS, FAMILIE\_FARA\_VARIANTE) confirmate de P1 pe 10 dec 2026
 
 Puterea statistică este mică și o spunem deschis.
-Cu trei seed-uri, comparația tuned lr0 are trei perechi, iar testul Wilcoxon exact nu poate da un p mai mic de $2/2^3 = 0.25$, deci nu poate arăta o diferență semnificativă la pragul 0.05.
-% sursa: src/analyze.py, p_minim_wilcoxon (r. 609-611); DEFINITII (r. 118-119); seed-urile: docs/PLAN.md §4
+Pe tweet și imdb (E4, E5), cu trei seed-uri, comparația tuned lr0 are trei perechi, iar testul Wilcoxon exact nu poate da un p mai mic de $2/2^3 = 0.25$; prin urmare niciun test Wilcoxon tuned lr0, nici în familia principală, nici în ablație, nu poate ajunge la pragul 0.05 (t-testul secundar poate, dar cu doar două grade de libertate).
+% sursa: src/analyze.py, p_minim_wilcoxon (r. 863-865), mesajul „p exact < 0.05 imposibil; p aproximativ (legaturi) nu e interpretabil” (r. 956-958); DEFINITII r. 171-172, 181; seed-urile: docs/PLAN.md §4
+Pe CIFAR-10, în grila propusă de P3, comparația tuned lr0 nu are sens în E1 și E3 (un singur lr0) și nu are perechi în E2 (un singur seed), iar în comparația grid-wide p-ul Wilcoxon exact minim este 0.25 în E1 (trei seed-uri) și $2/2^5 = 0.0625$ în E2 (cinci lr0, un seed); în E2, dacă diferențele au valori egale, aproximarea normală poate coborî sub 0.05 (de exemplu 0.025 cu cinci diferențe egale), dar un astfel de p este marcat ca aproximativ; prin urmare, dacă grila nu se schimbă, testele pe CIFAR-10 sunt doar indicative.
+% sursa: docs/P3_pipeline_baseline.md:147-151; src/analyze.py, p_minim_wilcoxon (r. 863-865); grila: întrebare deschisă pentru echipă
 În comparația grid-wide, perechile (seed, lr0) ale aceluiași seed nu sunt independente, deci gradele de libertate ale testelor supraestimează informația disponibilă.
 % sursa: revizia statistică locală (5 dec) S7 (pseudo-replicare)
 Un rezultat nesemnificativ nu înseamnă că metodele sunt echivalente; nu facem afirmații de echivalență.
@@ -100,17 +117,21 @@ La el, observațiile sunt seturi de date independente, iar comparațiile pe un s
 Noi comparăm metodele pe același set de date, pe perechi (seed) sau (seed, lr0); folosirea testului Wilcoxon pe aceste perechi este o extindere a noastră, nu o recomandare a lui Demšar.
 
 \paragraph{Corectitudinea comparației.}
-Toate metodele cu plafon (AIMD și variantele lui, OneCycle) vor folosi același $\eta_{\max}$, obținut cu LR range test-ul \cite{smith2017} (plan; de confirmat pe rulările CIFAR).
-% sursa: docs/PLAN.md §4; docs/P3_pipeline_baseline.md:87 (OneCycle max_lr = lr_max de la P4)
-Toate deciziile (selecția lui lr0, ținta de time-to-accuracy, criteriile de divergență) se iau pe split-ul fix de validare de 5.000 de imagini scos din setul de antrenare CIFAR-10, iar setul de test se folosește doar pentru numerele finale (conform planului din \texttt{docs/date.md}; de confirmat când există \texttt{train.py}).
-% sursa: docs/PLAN.md §4; docs/date.md (45.000 / 5.000, split_seed=12345)
+Comparația principală nu se face la plafoane egale (motivarea este în §\ref{sec:metode}): conform deciziei D8 a lui P4, încă de anunțat echipei, OneCycle folosește $\eta_{\max}$ = \texttt{lr\_sigur} din LR range test (0.1 pe CIFAR-10, 0.2 pe tweet și imdb), iar schedulerele TCP au plafonul $\eta_{\max} = 1.0$, peste limita de instabilitate observată pe CIFAR-10 (circa 0.17) și peste minimul curbei netezite pe sentiment (0.40 pe tweet, 0.60 pe imdb), unde detectorul de congestie dă deja alarme de la circa 0.23--0.25, iar instabilitatea crește treptat.
+% sursa: docs/decizii.md:109, :116, :119, :138-139, :183; recalculat din rezultate/lr_range/{tweet,imdb}_s0_p1000.csv
+% sursa: docs/decizii.md:21 (status D8: decis de P4, de anunțat echipei); D8 (r. 171-185), „LR range test – CIFAR-10” (r. 167), „LR range test – sentiment” (r. 109); docs/PLAN.md §4 (r. 73-76);
+%        src/schedulers/congestion.py:16 (lr_max = 1.0); limita CIFAR-10 verificată în rezultate/lr_range/cifar10_s0_p1000.csv (pasul 746, LR 0.169: primul loss brut > 2.0 după minim)
+Comparația la plafoane egale este ablația AIMD cu $\eta_{\max}$ = \texttt{lr\_sigur} (în experimentele E1 și E4), raportată ca rând propriu lângă AIMD; testele ei o compară cu AIMD și cu cosine, nu direct cu OneCycle.
+% sursa: docs/P3_pipeline_baseline.md:27 (E1, E4); docs/decizii.md:180; src/analyze.py, _compara familia „ablatie” (r. 984-989)
+Toate deciziile (selecția lui lr0, ținta de time-to-accuracy, criteriile de divergență) se iau pe split-ul fix de validare (pe CIFAR-10, 5.000 de imagini scoase din setul de antrenare; pe tweet și imdb, split-ul train/val/test fix din \texttt{docs/date.md}), iar setul de test se folosește doar pentru numerele finale (conform planului din \texttt{docs/date.md}; de confirmat când există \texttt{train.py}).
+% sursa: docs/PLAN.md §4; docs/decizii.md D4; docs/date.md (45.000 / 5.000, split_seed=12345)
 Fiecare metodă trebuie să primească același buget de reglare a hiperparametrilor; scriptul de analiză nu poate verifica acest lucru, așa că îl documentăm în §\ref{sec:metode}.
-% sursa: docs/P1_literatura_evaluare.md (Sarcina 4, „Corectitudinea comparației”); docs/P4_schedulere_congestie.md:181
-\todo{VERIFICARE (P4): parametrii MIMD și AIAD au fost reglați pe datele digits (PLAN.md, calendarul 4--6 dec), dar nu există un jurnal al reglării (NEVERIFICAT). Dacă reglarea s-a făcut pe split-ul folosit și la evaluare, metodele TCP au primit un buget de reglare în plus, iar asta trebuie spus aici.}
+% sursa: docs/P1_literatura_evaluare.md:131 (Sarcina 4, „Corectitudinea comparației”); docs/P4_schedulere_congestie.md:59 (regula bugetului egal), :184
+\todo{VERIFICARE (P4): reglarea parametrilor MIMD și AIAD cu buget egal, planificată pe digits (PLAN.md, calendarul 4--6 dec; P4\_schedulere\_congestie.md:51--62), nu este încă făcută (nebifată în P4\_schedulere\_congestie.md:184; progres\_P4.md:52). Dacă se face pe split-ul folosit și la evaluare, metodele TCP primesc un buget de reglare în plus, iar asta trebuie spus aici.}
 
 \paragraph{Verificarea pe digits.}
 Codul de analiză a fost rulat pe experimentul de verificare cu MLP pe setul digits, care este doar un sanity check al pipeline-ului, nu un rezultat.
 Acolo \texttt{val\_acc} este calculat pe split-ul de test, split-ul se schimbă de la un seed la altul, iar aceleași rulări au dat valori diferite pe două mașini (cauza nu a fost confirmată).
-% sursa: src/experiment_digits.py:56 (train_test_split cu random_state=seed), :150 („aici setul de test este folosit ca validare”);
+% sursa: src/experiment_digits.py:56 (train_test_split cu random_state=seed), :151 („aici setul de test este folosit ca validare”);
 %        raportul local de validare a grilei toy (rulări duplicate pe două mașini; cauza = ipoteză), necomis
 Din aceste motive, numerele de pe digits nu se compară cu cele de pe CIFAR-10 și nu susțin afirmațiile principale ale raportului.
