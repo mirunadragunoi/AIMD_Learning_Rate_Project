@@ -15,16 +15,17 @@ Notă internă (nu intră în raport). Ultima actualizare: 10 dec.
 | B4 (sentiment) | range test pe tweet și imdb, cu o epocă și cu 1000 de pași | `rezultate/lr_range/` (tweet, imdb: 4 CSV + 4 PNG), `docs/decizii.md` | afc32e1 |
 | B4 (CIFAR-10) | range test pe Colab (batch 128, 1000 de pași, oprit la pasul 762); puncte din CSV + simularea detectorului | `rezultate/lr_range/cifar10_s0_p1000.*`, `docs/decizii.md` | e564210 |
 | B4 (documentație echipă) | secțiunea „Actualizare de la P4 (10 dec)” în P1, P2, P3, OVERLEAF_SCHITA, DUPA_MIDTERM; checklist-ul din P4 bifat | `docs/*.md` | commit-urile din 10 dec |
-| B5 | alarme false la LR constant: digits (lr 0.01), tweet și imdb (lr 0.05 și 0.2), 3 seed-uri; grilă thr × ema, fără cooldown și cu cooldown 50; tabele + grafic; comparație cu AIMD pe digits și cu range test-ul | `src/analiza_alarme.py`, `rezultate/alarme/` (CSV, PNG, PDF), `docs/decizii.md`, `.gitignore` (`rezultate/alarme/rulari/`) | următorul commit |
+| B5 | alarme false la LR constant: digits (lr 0.01), tweet și imdb (lr 0.05 și 0.2), 3 seed-uri; grilă thr × ema, fără cooldown și cu cooldown 50; tabele + grafic; comparație cu AIMD pe digits și cu range test-ul | `src/analiza_alarme.py`, `rezultate/alarme/` (CSV, PNG, PDF), `docs/decizii.md`, `.gitignore` (`rezultate/alarme/rulari/`) | 74a8091, cf99e7a |
+| Detector v2 | în `SchedulerCongestie`: `detector` (relativ / zscore), `k`, `confirmari`; implicitele păstrează exact v1 (verificat pe teste, pe `rezultate/toy/` și pe B5); 4 teste noi; comparație v1 vs v2 pe 36 de configurații, fără antrenări noi; 4 configurații trec ambele criterii (toate zscore) | `src/schedulers/congestion.py`, `teste/test_congestion.py`, `src/compara_detectoare.py`, `rezultate/detectoare/`, `docs/decizii.md` | următorul commit |
 | B4 (decizii) | D8: `lr_sigur` / `lr0*` (CIFAR 0.1 / 0.03; tweet, imdb 0.2 / 0.05), OneCycle `max_lr` = `lr_sigur`, plafon TCP 1.0, `alpha_epoca` = 0.1 CIFAR / 0.2 sentiment; regula de plafon din PLAN.md schimbată | `docs/decizii.md`, `docs/PLAN.md` | e564210 + următorul commit |
 
-Teste: `python teste/test_congestion.py` → 13 teste trecute.
+Teste: `python teste/test_congestion.py` → 17 teste trecute.
 `.venv`: instalat `torchvision 0.29.2+cpu` (torch rămâne 2.15.0+cpu); `python -c "import src.data"` merge.
 Embedding-uri: în `date/embeddings/` (link Drive: https://drive.google.com/file/d/11lSYDL_iS1IpiHrkth8vjyIaKX-3zaZY/view). Dimensiuni train / val / test: tweet 24.058 / 2.674 / 3.432 (376 pași/epocă la batch 64), imdb 22.413 / 2.491 / 24.678 (351 pași/epocă).
 
 **B4 e complet** (sentiment + CIFAR-10 + decizia D8).
 
-## Fapte de reținut din B4
+## Fapte de reținut din B4, B5 și detectorul v2
 
 - Cu netezire 0.98 și puțini pași, candidații ies deplasați spre LR mai mare (digits, tweet, imdb). Pe sentiment, la 1000 de pași candidații sunt de 2–6 ori mai mici decât la o epocă.
 - Pe sentiment, nicio rulare nu a atins oprirea la 4 × minim; toate au mers până la LR = 10.
@@ -32,12 +33,13 @@ Embedding-uri: în `date/embeddings/` (link Drive: https://drive.google.com/file
 - Pe sentiment (1000 de pași), același detector: 0 alarme sub LR 0.23; prima alarmă la LR 0.253 (tweet) și 0.233 (imdb), înainte de minimul netezit (2, respectiv 7 alarme înainte de minim); între LR 0.3 și 2, alarme la ~23% din pași (tweet 22.9%, imdb 23.7%). Tabelul complet e în `decizii.md`.
 - B5, la LR constant cu `thr` 0.15, `ema` 0.98 (D2) și cooldown 50: scăderile false sunt la 78% (digits), 84–85% (tweet) și 89–92% (imdb) din maximul permis de cooldown. Pe digits, AIMD din `rezultate/toy/` are 0.73 congestii pe epocă, iar zgomotul singur dă 0.69. Alarmele false sunt rare în prima epocă și cresc după (digits: de la 0% la 27.6% din pași).
 
+- Detector v2 (cooldown 50): 4 din 36 configurații trec ambele criterii, toate zscore (k 2 sau 3, confirmari 2 sau 3): 0–0.03 scăderi false pe epocă, alarmă pe CIFAR la LR 0.174–0.177 cu 12–13 pași înainte de explozie. Pe range test-urile de sentiment, niciuna nu semnalează sub LR 1.0 (prima scădere la LR ≥ 1.589 pe tweet; pe imdb, 7.242 sau deloc).
+
 ## Decizii care așteaptă răspuns
 
 | Ce | De la cine | Unde |
 |---|---|---|
-| `thr` / `ema` / `cooldown` după B5 (tabelele sunt în `decizii.md`, „B5”) | P4 | `docs/decizii.md` |
-| link Drive pentru rulările brute B5 (`rezultate/alarme/rulari/`, 5.4 MB, ignorate de git) | P4 urcă | `docs/decizii.md`, secțiunea B5 |
+| detectorul pentru grila de experimente: v1 sau una dintre cele 4 configurații zscore marcate (`decizii.md`, „Detector v2”); de ținut cont că niciuna dintre ele nu semnalează sub LR 1.0 pe range test-urile de sentiment | P4 | `docs/decizii.md` |
 | D8 – de anunțat echipei (mai ales P3: `max_lr` la OneCycle, plafon 1.0 pentru TCP, `alpha_epoca` 0.1 / 0.2 în `configs/`); scris în secțiunile „Actualizare de la P4” | echipa | `docs/decizii.md`, `docs/PLAN.md` |
 | D6 – NaN trece peste cooldown (deja implementat; se revine dacă nu e aprobat) | echipa | `docs/decizii.md` |
 | D7 – oprire la primul NaN în `train.py` + cum se marchează divergența în CSV (D8 se bazează pe ea) | P3, P1 | `docs/decizii.md` |
@@ -52,7 +54,7 @@ Probleme găsite la colegi (raportate, nereparate):
 
 ## Data viitoare
 
-1. Alegerea `thr` / `ema` / `cooldown` din tabelele B5 (P4).
+1. Alegerea detectorului (v1 / zscore + confirmari) din tabelul „Detector v2” (P4); apoi P3 trebuie anunțat dacă se schimbă parametrii (`detector`, `k`, `confirmari` intră în `configs/`).
 2. **B6** – `src/reglare_digits.py` (buget egal, alegere pe validare; METODE nu se schimbă fără confirmare).
 3. **B7** – Vegas în `congestion.py` + 3 teste + rulare digits (regenerează `rezultate/toy/`).
 4. **B8** – `src/figuri_schedulere.py`.
