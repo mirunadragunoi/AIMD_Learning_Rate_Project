@@ -85,7 +85,7 @@
 ---
 
 ### 2.4. Embedding-uri precalculate (`all-MiniLM-L6-v2`)
-* **Link Google Drive:** [embedding-urile (.npy + info.json)] -> https://drive.google.com/file/d/1on9jKvre3knJffrWxtBWWZq1GR8E11Di/view?usp=drive_link
+* **Link Google Drive:** [embedding-urile (.npy + info.json)] -> https://drive.google.com/file/d/11lSYDL_iS1IpiHrkth8vjyIaKX-3zaZY/view?usp=drive_link
 * **Structura:** Contine folderele `tweet_sentiment_extraction/` si `imdb/`, fiecare cu `X_train.npy`, `y_train.npy`, `X_val.npy`, `y_val.npy`, `X_test.npy`, `y_test.npy` si `info.json`.
 * **Unde se pun local:** dezarhiveaza in `date/embeddings/` (acest folder este ignorat de git).
 
