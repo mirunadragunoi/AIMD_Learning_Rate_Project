@@ -70,7 +70,10 @@ Coloane noi (de ex. `test_acc`, `timp_epoca`) se adaugă doar de comun acord, ș
 - Seed-uri: 0, 1, 2.
 - Sensibilitate: lr0 ∈ {1e-4, 1e-3, 1e-2, 1e-1, 1}.
 - Split de validare fix: 5.000 de imagini scoase din train-ul CIFAR, același pentru toate rulările. Testul se folosește doar pentru numerele finale.
-- Același `lr_max` (din LR range test) pentru toate metodele cu plafon (AIMD & co., OneCycle).
+- Plafonul LR-ului (**schimbat de P4 pe 10 dec, de anunțat echipei**; detalii în `decizii.md`, D8):
+  - OneCycle: `max_lr` = `lr_sigur` din LR range test (CIFAR-10: 0.1; tweet și imdb: 0.2);
+  - schedulerele TCP (AIMD & co.): plafonul `lr_max` din `congestion.py` rămâne 1.0, peste limita de instabilitate, ca AIMD să găsească singur limita prin congestii;
+  - înlocuiește regula veche „același `lr_max` pentru toate metodele cu plafon”.
 
 ## Structura repo-ului
 

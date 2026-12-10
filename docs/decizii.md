@@ -18,6 +18,7 @@ Regula: nu ștergem rânduri. Dacă o decizie se schimbă, o marcăm „înlocui
 | D5 | 4 dec | Setup experimental (optimizer, seed-uri, grila lr0, lr_max comun) | echipa | aprobat |
 | D6 | 8 dec | NaN/inf trece peste cooldown | P4 | propunere |
 | D7 | 8 dec | În `train.py`, rularea se oprește la primul NaN și e marcată divergentă | P4 | propunere |
+| D8 | 10 dec | `lr_sigur` și `lr0*` din LR range test; plafon: `lr_sigur` pentru OneCycle, 1.0 pentru schedulerele TCP (înlocuiește plafonul comun din D5) | P4 | decis de P4, de anunțat echipei |
 
 ---
 
@@ -67,7 +68,7 @@ class Scheduler:
 | optimizer secundar | Adam (doar experiment secundar) |
 | seed-uri | 0, 1, 2 |
 | grila de sensibilitate | lr0 ∈ {1e-4, 1e-3, 1e-2, 1e-1, 1} |
-| plafon | același `lr_max` (din LR range test) pentru AIMD & co. și OneCycle |
+| plafon | ~~același `lr_max` (din LR range test) pentru AIMD & co. și OneCycle~~ – **înlocuit** de D8 (10 dec) |
 
 ---
 
@@ -91,7 +92,7 @@ class Scheduler:
 
 ## Rezultate pentru decizii (se completează pe parcurs)
 
-### LR range test – sentiment (10 dec, P4, candidați; lr_max neales)
+### LR range test – sentiment (10 dec, P4)
 
 Setup: `python -m src.lr_range_test`, MLP temporar 384 → 256 → nr. clase, SGD (momentum 0.9, weight decay 5e-4), batch 64, seed 0, LR de la 1e-6 la 10 (exponențial), netezire EMA 0.98, oprire la NaN sau la loss netezit > 4 × minim.
 
@@ -104,11 +105,52 @@ Setup: `python -m src.lr_range_test`, MLP temporar 384 → 256 → nr. clase, SG
 
 - Niciuna dintre rulări nu a atins condiția de oprire (raport maxim / minim: 1.53–3.05 < 4); toate au mers până la LR = 10.
 - La 1000 de pași, ambii candidați ies mai mici decât la o epocă (tweet: 1.79 → 0.403 și 1.02 → 0.156; imdb: 1.38 → 0.604 și 0.417 → 0.135).
-- lr_max pentru sentiment: *(de ales de P4)*
+**Decizie (10 dec, decis de P4):**
+- `lr_sigur` = 0.2 (tweet și imdb): minimul netezit e la 0.40 (tweet) și 0.60 (imdb), dar EMA-ul 0.98 întârzie ~50 de pași ≈ 0.35 ordine de mărime ≈ factor 2, deci minimul real e pe la 0.2–0.3; instabilitatea începe pe la ~1, treptat.
+- `lr0*` = 0.05 (~1/4 din `lr_sigur`, recomandarea Smith 2017 pentru LR-ul de bază).
 
-### LR range test – CIFAR-10
+### LR range test – CIFAR-10 (10 dec, P4)
 
-- *(de rulat pe Colab)*
+Setup: rulat pe Colab (GPU), SmallCNN temporar (32 → 64 → 128 canale, apoi 2048 → 10), SGD (momentum 0.9, weight decay 5e-4), batch 128, seed 0, `--nr_pasi 1000` (LR ×1.0163 pe pas), netezire EMA 0.98. Oprit după 763 de pași (pașii 0–762), la LR = 0.218, pentru că loss-ul netezit (12.31) a depășit 4 × minim (4 × 1.761 = 7.04). Fișiere: `rezultate/lr_range/cifar10_s0_p1000.csv`, `.png`.
+
+Puncte citite din CSV:
+
+| Punct | Pas | LR | Loss brut | Loss netezit |
+|---|---|---|---|---|
+| (2) panta maximă | 606 | 0.0176 | 1.723 | 1.971 |
+| (1) minimul loss-ului netezit | 710 | 0.0944 | 1.705 | 1.761 |
+| primul loss brut > 2.0 după minim | 746 | 0.169 | 2.074 | 1.784 |
+| primul loss brut > ln(10) = 2.303 (nivelul ghicitului la 10 clase) | 752 | 0.186 | 2.507 | 1.836 |
+| saltul brusc (loss brut ×6.8 într-un pas) | 761 | 0.215 | 23.74 | 2.372 |
+| ultimul pas | 762 | 0.218 | 499.1 | 12.31 |
+
+- Între pașii 710 și 745 (LR 0.094–0.166), loss-ul brut rămâne între 1.60 și 1.97, iar cel netezit între 1.761 și 1.781.
+
+Detectorul din `congestion.py` simulat pe loss-ul brut (EMA 0.98 pornit de la primul loss, comparare cu EMA-ul de dinainte de pas, `thr` = 0.15, `warmup` = 20, fără cooldown):
+
+- 12 alarme în total, **0 înainte de minim** (pașii 20–710).
+- Prima alarmă: pasul 746, LR = 0.169 (loss 2.074 > prag 2.045 = 1.778 × 1.15), adică primul pas cu loss brut > 2.0.
+- Asta e cu **15 pași înaintea saltului brusc** (pasul 761, LR 0.215); LR-ul a crescut între ele cu un factor de 0.215 / 0.169 ≈ 1.27.
+- După prima alarmă, detectorul semnalează 11 din cei 16 pași rămași (746–749, 752, 753, 755, 757, 759–762).
+
+**Decizie (10 dec, decis de P4):**
+- `lr_sigur` = 0.1: zona de învățare e ~2e-3 – 5e-2, platoul ~5e-2 – 0.17, limita abruptă la ~0.17, explozia la ~0.21; 0.1 e sub limită cu un factor de ~1.7 (0.17 / 0.1).
+- `lr0*` = 0.03 (~1/3 din `lr_sigur`).
+- Detectorul v1 (D2) semnalează prima congestie la LR ≈ 0.17, înaintea exploziei (vezi mai sus).
+
+### D8 – Plafonul și parametrii comuni pentru schedulere (10 dec, P4, decis de P4, de anunțat echipei)
+
+| Set | `lr_sigur` | `lr0*` |
+|---|---|---|
+| CIFAR-10 (SmallCNN) | 0.1 | 0.03 |
+| tweet, imdb (MLP) | 0.2 | 0.05 |
+
+- `lr_sigur` se folosește ca `max_lr` la OneCycle.
+- Pentru schedulerele TCP, plafonul `lr_max` din `congestion.py` rămâne 1.0, deci PESTE limita de instabilitate, ca AIMD să găsească singur limita prin congestii, ca în TCP. Un plafon sub limită ar face din AIMD un LR constant.
+- Ablație propusă: AIMD cu `lr_max` = `lr_sigur`.
+- `alpha_epoca` = 0.1 (după o înjumătățire, LR-ul revine la valoarea dinainte în ~1 epocă).
+- Riscul: limita poate coborî în timpul antrenării; atunci apare NaN și rularea se oprește și e marcată divergentă (vezi D7, încă propunere).
+- Înlocuiește rândul „plafon” din D5; în `PLAN.md`, la „Setup experimental”, regula e marcată „schimbat de P4, de anunțat echipei”.
 
 <!-- B4: LR range test – valori candidate -->
 <!-- B5: rata de alarme false -->

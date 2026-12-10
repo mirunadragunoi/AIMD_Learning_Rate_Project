@@ -12,46 +12,31 @@ Notă internă (nu intră în raport). Ultima actualizare: 10 dec.
 | B2 | NaN/inf scade LR-ul și în cooldown, cooldown-ul repornește; test `test_nan_in_cooldown_scade_iar` | `congestion.py`, `teste/test_congestion.py`, `docs/decizii.md` | b644c8d |
 | B3 | `parametri_pe_pas(params, pasi_pe_epoca)`: `alpha_epoca` → /pași; `cooldown_epoca`, `warmup_epoca`, `K_epoca` → ×pași, min 1; 3 teste | `congestion.py`, `teste/test_congestion.py` | b644c8d |
 | B4 (cod) | `lr_range_test.py`: funcția generică, 2 candidați, modele temporare MLP/SmallCNN, CSV + PNG; argument `--nr_pasi` | `src/lr_range_test.py` | 3c99f23, 6336737 |
-| B4 (sentiment) | range test pe tweet și imdb, cu o epocă și cu 1000 de pași; candidații trecuți în `decizii.md` | `rezultate/lr_range/` (4 CSV + 4 PNG), `docs/decizii.md` | următorul commit |
+| B4 (sentiment) | range test pe tweet și imdb, cu o epocă și cu 1000 de pași | `rezultate/lr_range/` (tweet, imdb: 4 CSV + 4 PNG), `docs/decizii.md` | afc32e1 |
+| B4 (CIFAR-10) | range test pe Colab (batch 128, 1000 de pași, oprit la pasul 762); puncte din CSV + simularea detectorului | `rezultate/lr_range/cifar10_s0_p1000.*`, `docs/decizii.md` | următorul commit |
+| B4 (decizii) | D8: `lr_sigur` / `lr0*` (CIFAR 0.1 / 0.03; tweet, imdb 0.2 / 0.05), OneCycle `max_lr` = `lr_sigur`, plafon TCP 1.0, `alpha_epoca` = 0.1; regula de plafon din PLAN.md schimbată | `docs/decizii.md`, `docs/PLAN.md` | următorul commit |
 
 Teste: `python teste/test_congestion.py` → 13 teste trecute.
 `.venv`: instalat `torchvision 0.29.2+cpu` (torch rămâne 2.15.0+cpu); `python -c "import src.data"` merge.
+Embedding-uri: în `date/embeddings/` (link Drive: https://drive.google.com/file/d/11lSYDL_iS1IpiHrkth8vjyIaKX-3zaZY/view). Dimensiuni train / val / test: tweet 24.058 / 2.674 / 3.432 (376 pași/epocă la batch 64), imdb 22.413 / 2.491 / 24.678 (351 pași/epocă).
 
-## B4 – neterminat
+**B4 e complet** (sentiment + CIFAR-10 + decizia D8).
 
-- [x] tweet și imdb (10 dec): embedding-uri în `date/embeddings/` (link Drive nou: https://drive.google.com/file/d/11lSYDL_iS1IpiHrkth8vjyIaKX-3zaZY/view). Dimensiuni: tweet 24.058 / 2.674 / 3.432 (376 pași/epocă la batch 64), imdb 22.413 / 2.491 / 24.678 (351 pași/epocă). Candidații sunt în `docs/decizii.md`.
-- [ ] alegerea lui lr_max pentru sentiment, după grafice (P4).
-- [ ] CIFAR-10 pe Colab (celulele de rulare sunt în conversația din 8 dec; pe scurt: clone, `pip install -r requirements.txt`, `python -m src.lr_range_test --dataset cifar10 --seed 0`, descărcare `rezultate/lr_range/`), apoi candidații în `decizii.md`.
+## Fapte de reținut din B4
 
-Comenzi rulate (din rădăcina proiectului, cu `.venv` activat), sub un minut în total pe CPU:
-```
-python -m src.lr_range_test --dataset tweet
-python -m src.lr_range_test --dataset imdb
-python -m src.lr_range_test --dataset tweet --nr_pasi 1000
-python -m src.lr_range_test --dataset imdb --nr_pasi 1000
-```
-Rezultate: `rezultate/lr_range/<dataset>_s0.csv/.png`, respectiv `<dataset>_s0_p1000.csv/.png`.
-
-Fapt observat pe sentiment: nicio rulare nu a atins oprirea la 4 × minim (raport maxim/minim 1.53–3.05), deci toate au mers până la LR = 10.
-
-Fapt observat pe digits (MLP, seed 0): cu netezire 0.98 și puțini pași, candidații ies deplasați spre LR mai mare.
-
-| netezire | pași | (1) minim | (2) panta maximă |
-|---|---|---|---|
-| 0.98 | 300 | 0.93 | 0.11 |
-| 0.98 | 1000 | 0.33 | 0.015 |
-| 0.9 | 300 | 0.42 | 0.067 |
-| 0.9 | 1000 | 0.31 | 0.015 |
+- Cu netezire 0.98 și puțini pași, candidații ies deplasați spre LR mai mare (digits, tweet, imdb). Pe sentiment, la 1000 de pași candidații sunt de 2–6 ori mai mici decât la o epocă.
+- Pe sentiment, nicio rulare nu a atins oprirea la 4 × minim; toate au mers până la LR = 10.
+- Pe CIFAR-10, detectorul v1 (EMA 0.98, thr 0.15, warmup 20, fără cooldown) simulat pe loss-ul brut: 0 alarme înainte de minim; prima alarmă la pasul 746 (LR 0.169), cu 15 pași înaintea saltului brusc de la pasul 761 (LR 0.215).
 
 ## Decizii care așteaptă răspuns
 
 | Ce | De la cine | Unde |
 |---|---|---|
+| D8 – de anunțat echipei (mai ales P3: `max_lr` la OneCycle, plafon 1.0 pentru TCP, `alpha_epoca` = 0.1 în `configs/`) | echipa | `docs/decizii.md`, `docs/PLAN.md` |
 | D6 – NaN trece peste cooldown (deja implementat; se revine dacă nu e aprobat) | echipa | `docs/decizii.md` |
-| D7 – oprire la primul NaN în `train.py` + cum se marchează divergența în CSV | P3, P1 | `docs/decizii.md` |
+| D7 – oprire la primul NaN în `train.py` + cum se marchează divergența în CSV (D8 se bazează pe ea) | P3, P1 | `docs/decizii.md` |
 | motivările pentru D6, D7 | P4 | `docs/decizii.md` |
-| batch-ul real de antrenare (range test-ul presupune 128 CIFAR, 64 sentiment) | P3 | `src/lr_range_test.py`, `BATCH_IMPLICIT` |
-| lr_max final pentru tweet și imdb (candidații sunt deja în tabel) și pentru CIFAR (după Colab) | P4 | `docs/decizii.md` |
+| batch-ul real de antrenare (range test-ul a folosit 128 CIFAR, 64 sentiment; `lr_sigur` e valabil doar pentru aceste batch-uri) | P3 | `src/lr_range_test.py`, `BATCH_IMPLICIT` |
 | `pyyaml` rămâne în requirements doar dacă P3 alege YAML pentru `configs/` | P3 | `requirements.txt` |
 
 Probleme găsite la colegi (raportate, nereparate):
@@ -60,10 +45,9 @@ Probleme găsite la colegi (raportate, nereparate):
 
 ## Data viitoare
 
-1. **B5** – `src/analiza_alarme.py` (digits, LR constant, grilă thr × ema). Nu depinde de embedding-uri.
+1. **B5** – `src/analiza_alarme.py` (digits, LR constant, grilă thr × ema). Nu depinde de nimeni.
 2. **B6** – `src/reglare_digits.py` (buget egal, alegere pe validare; METODE nu se schimbă fără confirmare).
 3. **B7** – Vegas în `congestion.py` + 3 teste + rulare digits (regenerează `rezultate/toy/`).
 4. **B8** – `src/figuri_schedulere.py`.
-5. CIFAR-10 pe Colab + candidații în `decizii.md`; lr_max ales pentru toate trei seturile.
 
-Când apare `src/models.py` (P3): se șterg `MLPTemporar` și `SmallCNNTemporar` din `lr_range_test.py` și se folosește modelul lui P3.
+Când apare `src/models.py` (P3): se șterg `MLPTemporar` și `SmallCNNTemporar` din `lr_range_test.py`; dacă SmallCNN-ul lui P3 diferă de cel temporar, range test-ul pe CIFAR se repetă.
