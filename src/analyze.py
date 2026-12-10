@@ -15,6 +15,7 @@ import math
 import os
 import sys
 import warnings
+import zlib
 from pathlib import Path
 
 import matplotlib
@@ -42,9 +43,12 @@ NR_CLASE = {"digits": 10, "cifar10": 10, "tweet": 3, "imdb": 2}
 # inca verificate: fisierul nu exista). Folosite pt tinta de la time-to-accuracy; parametru --baselines
 BASELINES = ["constant", "step", "cosine", "onecycle", "plateau"]
 # metodele TCP cunoscute: src/schedulers/congestion.py:242-246 (aimd, mimd, aiad, reno, cubic) + vegas (PLAN)
-METODE_TCP = ["aimd", "reno", "cubic", "mimd", "aiad", "vegas"]
+# + ablatia "AIMD cu lr_max = lr_sigur" (docs/decizii.md, D8). "aimd_sigur" e un NUME PROVIZORIU (train.py
+# nu exista inca); parametru --metode-tcp. Ablatia e o metoda separata: nu se uneste niciodata cu aimd.
+ABLATIE_AIMD = "aimd_sigur"
+METODE_TCP = ["aimd", ABLATIE_AIMD, "reno", "cubic", "mimd", "aiad", "vegas"]
 
-# ordinea fixa a metodelor in tabele si culoarea fiecareia (culoarea urmeaza metoda, nu rangul)
+# ordinea metodelor in tabele si culoarea fiecareia (culoarea urmeaza metoda, nu rangul)
 # paleta: cele 8 nuante validate din ghidul de vizualizare; metodele TCP au linie plina,
 # baseline-urile linie intrerupta + alt marker (codare compusa, ca sa nu depindem doar de culoare)
 CULORI = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
@@ -54,11 +58,30 @@ STIL_METODA = {
     "constant": (CULORI[6], "--", "s"), "cosine": (CULORI[7], "--", "s"), "step": (CULORI[0], "--", "^"),
     "onecycle": (CULORI[1], "--", "^"), "plateau": (CULORI[2], "--", "^"),
 }
-ORDINE_METODE = list(STIL_METODA)
+# o varianta (nume = parinte + separator + sufix, ex. aimd_sigur) ia culoarea parintelui cu linie '-.'
+# si marker romb; o metoda fara stil si fara parinte ia un stil determinist din numele ei (crc32)
+SEPARATORI_VARIANTA = "_-.+"
+STIL_VARIANTA = ("-.", "D")
+MARKERI_NECUNOSCUTE = ["x", "v", "P", "*", "h"]
+# ordinea de baza = metodele TCP, apoi baseline-urile (in ordinea listelor); main o inlocuieste cu
+# --metode-tcp si --baselines (seteaza_metode). Variantele vin imediat dupa parinte, restul la final.
+ORDINE_METODE = METODE_TCP + BASELINES
 
 # toleranta la comparatia cu pragul de divergenta (zgomot float32 ~1e-8; rezolutia unei acurateti
 # pe N exemple e 1/N, deci 1e-6 nu muta nicio valoare reala cat timp N < 10^6)
 TOL_ACC = 1e-6
+
+# ---- valori implicite din revizia statistica 10 dec (reviews/2026-12-10_stats.md), DE CONFIRMAT de Alin;
+# fiecare se schimba dintr-un singur loc:
+# F1: ce rulari primesc sansa pe epocile planificate lipsa (arie, TTA): "d7" = doar rularile oprite la loss
+#     nefinit (oprita_nefinit); "divergente" = toate rularile divergente (varianta din runda 1)
+COMPLETARE_SANSA = "d7"
+# F2: fara --epoci, o oprire D7 sau maxime de epoci complete diferite intre metode -> eroare (False = avertisment)
+EPOCI_OBLIGATORII = True
+# F4: orice rulare divergenta = 'neatins' la time-to-accuracy (False = TTA pe val_acc brut + completare)
+TTA_DIVERGENT_NEATINS = True
+# F7: familia Holm principala exclude variantele (parinte + separator + sufix, ex. aimd_sigur), testate separat
+FAMILIE_FARA_VARIANTE = True
 
 ETICHETA_GRID = "grid-wide (all lr0)"
 ETICHETA_TUNED = "tuned lr0 (selected on validation)"
@@ -73,9 +96,13 @@ DEFINITII
   valoare negoala (chiar si 'nan', ex. to_csv(na_rep='nan')) e eroare de format. Pe ultimul rand
   'nan' = valoare nefinita reala (conteaza la divergenta), gol = neevaluat.
 - validatorul respinge si: step repetat in aceeasi rulare, epoca ce scade cand step-ul creste,
-  epoci neconsecutive, rulari a caror prima epoca nu e 0 (epocile incep de la 0: TTA = epoca + 1).
+  epoci neconsecutive, rulari a caror prima epoca nu e 0 (epocile incep de la 0: TTA = epoca + 1),
+  congestion gol sau diferit de 0/1.
 - epoca completa = ultimul ei rand are val_acc scris. Doar ultima epoca a unei rulari poate lipsi
   (rulare taiata la mijlocul epocii -> incompleta, S1); orice alta epoca fara validare e eroare.
+  EXCEPTIE (D7, oprire la primul loss nefinit): daca ULTIMUL rand al rularii are train_loss nan/inf
+  si val_acc nan sau gol, epoca lui e epoca de oprire: NU e completa (val 'nan' acolo e marcaj, nu
+  evaluare), rularea e oprita_nefinit, DIVERGENTA (criteriul nefinit) si NU incompleta.
 - rulare divergenta (decizia lui Alin, 5 dec 2026): cel putin un criteriu adevarat:
     [nefinit]   train_loss nan/inf oriunde in rulare, sau val_loss nan/inf la final de epoca;
     [acc]       val_acc la ultima epoca completa <= sansa + marja + 1e-6 (sansa = 1/nr_clase,
@@ -84,15 +111,23 @@ DEFINITII
   Criteriul vechi pe train_loss (>= factor * ln(nr_clase)) a fost scos: dadea doar alarme false.
   train_loss mediu pe ultima epoca apare doar informativ (loss_ultima_epoca, train_loss_final_medie).
   O rulare divergenta primeste acuratetea = sansa in mediile si minimele acuratetei FINALE (tabelul
-  grid-wide, robustete la lr0, tuned lr0), in tinta de time-to-accuracy si la selectia tuned lr0;
-  NU si in aria sub curba si nici in time-to-accuracy per rulare (acolo se foloseste val_acc brut).
+  grid-wide, robustete la lr0, tuned lr0), in tinta de time-to-accuracy si la selectia tuned lr0.
+  In time-to-accuracy per rulare o rulare divergenta e mereu 'neatins'. In aria sub curba se
+  foloseste val_acc brut pe epocile complete, plus sansa pe epocile planificate lipsa DOAR la
+  rularile oprite D7 (vezi mai jos).
   Coloana n_div spune cate rulari au fost inlocuite asa. Nicio rulare nu e scoasa.
 - rulare incompleta: are o epoca fara validare (taiata, ex. timeout) sau mai putine epoci complete
   decat {epoci_txt}. Se evalueaza la ultima epoca completa, se numara (n_incomplete) si NU devine
-  divergenta din acest motiv (daca are loss nefinit e si divergenta). Implicitul (maximul de
-  epoci complete per (dataset, model, metoda)) NU vede o metoda taiata la aceeasi epoca in toate
-  rularile; pe CIFAR rulati MEREU cu --epoci N (numarul planificat de epoci). Censura TTA e per
-  metoda, deci mediile cenzurate sunt comparabile doar daca metodele au acelasi buget.
+  divergenta din acest motiv (daca are loss nefinit e si divergenta). O rulare oprita la loss nefinit
+  (D7, ultimul rand cu train_loss nan/inf) e divergenta si NU se numara la n_incomplete; o rulare
+  taiata cu train_loss FINIT pe ultimul rand ramane incompleta. O rulare taiata (incompleta) si
+  divergenta fara oprire D7 (ex. divergenta doar pe acuratete dupa 2 epoci din 30) NU primeste sansa
+  pe epocile lipsa; e semnalata (taiata_divergenta_reluare, n_taiate_div_reluare): de RELUAT.
+  Implicitul (maximul de epoci complete per (dataset, model, metoda)) NU vede o metoda taiata la
+  aceeasi epoca in toate rularile; de aceea, fara --epoci, o oprire D7 sau maxime diferite intre
+  metode in acelasi (dataset, model) opresc programul cu eroare (dati --epoci N sau METODA=N, numarul
+  PLANIFICAT de epoci). Censura TTA e per metoda, deci mediile cenzurate sunt comparabile doar daca
+  metodele au acelasi buget.
 - time-to-accuracy: prima epoca (numarata de la 1) de la care val_acc ramane >= tinta pana la
   ultima epoca completa (inceputul ultimei serii de epoci peste tinta). Daca val_acc < tinta la
   ultima epoca -> 'neatins' (NaN + atins=False), numarat in n_neatins.
@@ -102,11 +137,29 @@ DEFINITII
   Per metoda: epoca_medie_atinse e conditionata pe rularile care ating tinta (favorizeaza metodele
   care esueaza des); de aceea se raporteaza si frac_atins si epoca_medie/mediana_cenzurata, cu
   neatins = E+1 (E = {epoci_txt}; margine inferioara, nu depinde de selectie).
-- aria sub curba: media val_acc pe toate epocile rularii (epocile fara val_acc -> sansa).
+  ORICE rulare divergenta (inclusiv una care a terminat toate epocile, sau oprita D7) e 'neatins',
+  ca la acuratetea finala (divergent -> sansa); epoca_prima_atingere ramane cea bruta.
+- aria sub curba: media val_acc pe epocile COMPLETE ale rularii (o epoca taiata nu intra; val_acc
+  nefinit pe o epoca completa -> sansa). Rulare oprita D7 cu mai putine epoci complete decat cele
+  planificate: fiecare epoca planificata de dupa ultima epoca completa primeste sansa, deci media e
+  pe E epoci (acelasi buget ca epoci_planificate) si o metoda instabila nu e favorizata de faptul ca
+  s-a oprit devreme (n_completate_sansa). Orice alta rulare (incompleta nedivergenta, taiata si
+  divergenta pe acuratete): doar epocile complete. O rulare divergenta care a terminat toate epocile
+  (ex. divergenta pe acuratete la final, sau loss nefinit si antrenare continuata) are aria pe val_acc
+  BRUT, necorectata (spre deosebire de acuratetea finala si TTA).
+- congestii (cerut de P4), per rulare: n_pasi = nr. de randuri logate; n_congestii = suma coloanei
+  congestion; congestii_la_1000_pasi = 1000 x n_congestii / n_pasi; lr_mediu_congestie = media lr-ului
+  INAINTE de scadere la pasii cu congestion = 1 = lr de pe randul ANTERIOR al rularii (lr0 la primul
+  rand). Presupune ca lr e logat DUPA pasul schedulerului, ca in src/experiment_digits.py:142,145
+  (on_batch_end, apoi get_lr()); de confirmat pt train.py. lr_mediu_dupa_congestie_medie = lr de pe
+  randul cu congestia (dupa scadere), secundar. Randul de oprire D7 intra si el. NaN daca rularea nu
+  are congestii. Apoi medie +- std (ddof=1) pe seed-uri per (dataset, model, metoda, lr0); mediile de
+  lr sunt doar peste cele n_cu_congestii rulari care au congestii (n_fara_congestii = cate lipsesc).
+  O metoda care nu e TCP ({metode_tcp}) si nu are niciun rand cu congestion = 1 apare cu status n.a.
 - robustete la lr0 [grid-wide]: pt fiecare metoda, media pe seed-uri la fiecare lr0, apoi media si
   minimul acestor valori peste grila de lr0.
-- comparatie {grid}: Wilcoxon signed-rank si t-test pereche, metoda vs referinta ({referinta}),
-  pe perechi (seed, lr0) comune, bilateral.
+- comparatie {grid}: Wilcoxon signed-rank = test PRIMAR; t-test pereche = test SECUNDAR (raportat
+  dupa Wilcoxon in tabele). Metoda vs referinta ({referinta}), pe perechi (seed, lr0) comune, bilateral.
 - Wilcoxon: zerourile se scot. Fara legaturi intre |diferentele| nenule si n_nenule <= 50 -> p
   EXACT (distributia celor 2^n semne), metoda_wilcoxon = 'exact'. Cu legaturi (sau n > 50) ->
   aproximarea normala, metoda_wilcoxon = 'approx': p e APROXIMATIV si la n mic poate iesi sub
@@ -115,20 +168,45 @@ DEFINITII
   valori rotunjite la 9 zecimale; la egalitate se alege lr0 cel MAI MIC). Daca toate lr0 ale unui
   seed diverg, toate sunt la egalitate (sansa) -> se alege lr0 minim si se raporteaza sansa.
   Se raporteaza {metrica} a rularii alese, medie +- std (ddof=1) pe seed-uri. Test pereche vs
-  {referinta} pe seed-uri (t-test pereche + Wilcoxon), bilateral. Cu n = 3 seed-uri puterea e
+  {referinta} pe seed-uri (Wilcoxon primar, t-test pereche secundar), bilateral. Cu n = 3 seed-uri puterea e
   foarte mica: Wilcoxon exact nu poate cobori sub p = 0.25.
 - t-test: pe diferentele brute; daca std(dif) < 1e-6 (diferente constante) t e nedefinit
   (t_degenerat=True, p NaN; p = 1 daca toate diferentele sunt 0).
-- Holm: familia = metodele comparate cu referinta in acelasi (dataset, model), separat pt t-test si
-  pt Wilcoxon si separat pt {grid} si {tuned}. Marimea familiei e fixa: un p lipsa/nedefinit se
-  numara ca p = 1.{nota_val}"""
+- Holm: familia principala = metodele comparate cu referinta in acelasi (dataset, model), FARA
+  variante (nume parinte + separator + sufix, cu parintele prezent, ex. aimd_sigur), separat pt t-test
+  si pt Wilcoxon si separat pt {grid} si {tuned}. Marimea familiei e fixa: un p lipsa/nedefinit se
+  numara ca p = 1.
+- ablatii (familie separata): fiecare varianta vs parintele ei si vs referinta ({referinta}), acelasi
+  format (Wilcoxon primar), Holm doar in aceasta familie, per (dataset, model), {grid} si {tuned}
+  (tabelele ablatie_gridwide_* si tuned_lr0_ablatie_*). La {tuned} cu 3 seed-uri p >= 0.25.
+- valorile implicite de mai sus pt completarea cu sansa (doar D7), --epoci obligatoriu, TTA divergent
+  = neatins si familia Holm fara variante vin din revizia statistica din 10 dec; confirmate de P1 (10 dec)
+  (constantele COMPLETARE_SANSA, EPOCI_OBLIGATORII, TTA_DIVERGENT_NEATINS, FAMILIE_FARA_VARIANTE).
+- metode: TCP = {metode_tcp}; baseline = {baselines}. Fiecare nume de metoda din CSV e o metoda
+  separata (rand propriu in toate tabelele, linie proprie in figuri); o varianta (ex. ablatia
+  aimd_sigur = AIMD cu lr_max = lr_sigur) apare imediat dupa parintele ei, nu e unita cu el.{nota_val}"""
 
 # note pt legendele LaTeX (deja escapate)
 NOTA_DIV = (r"Rulari divergente $\to$ sansa (1/nr. clase) in acuratetea finala (medii, minime, selectie tuned); "
             r"divergent: val\_acc $\le$ sansa + marja + $10^{-6}$ sau loss nan/inf.")
 NOTA_TUNED = (r"lr0 = argmax val\_acc finala per (metoda, seed); egalitate $\to$ lr0 minim; toate divergente "
               r"$\to$ lr0 minim, raportat sansa.")
-NOTA_HOLM = "Holm peste metode per (dataset, model), separat pt t si Wilcoxon; familie fixa (p lipsa = 1)."
+NOTA_HOLM = ("Holm peste metode per (dataset, model), separat pt t si Wilcoxon; familie fixa (p lipsa = 1); "
+             "variantele (ex. aimd\\_sigur) nu fac parte din familie, sunt testate separat (ablatie).")
+NOTA_ABLATIE = ("Familie Holm separata: toate comparatiile variantelor din (dataset, model), separat pt t si "
+                "Wilcoxon; coloana referinta = metoda comparata, tip\\_comparatie = vs parinte / vs referinta.")
+NOTA_TESTE = ("Wilcoxon signed-rank = test primar (coloanele w\\_stat ... p\\_minim\\_posibil); "
+              "t-test pereche = test secundar (coloanele t\\_stat ... p\\_ttest\\_holm).")
+NOTA_ARIE = (r"Media val\_acc pe epocile complete; val\_acc nefinit $\to$ sansa. Rulari oprite la loss nefinit "
+             r"(D7) cu mai putine epoci complete decat cele planificate: sansa pe fiecare epoca planificata lipsa "
+             r"(n\_completate\_sansa); celelalte rulari (inclusiv taiate si divergente, de reluat): doar epocile "
+             r"complete; rulari divergente complete: val\_acc brut.")
+NOTA_CONGESTII = (r"n\_congestii = suma coloanei congestion pe rulare; congestii\_la\_1000\_pasi = 1000 $\times$ "
+                  r"n\_congestii / n\_pasi; lr\_mediu\_congestie = media lr-ului INAINTE de scadere (lr de pe randul "
+                  r"anterior; presupune lr logat dupa pasul schedulerului, ca in experiment\_digits.py, de confirmat "
+                  r"pt train.py), doar peste cele n\_cu\_congestii rulari care au congestii (n\_fara\_congestii "
+                  r"lipsesc din medie); lr\_mediu\_dupa\_congestie\_medie = lr dupa scadere (secundar). "
+                  r"Metodele non-TCP fara congestii: n.a.")
 
 
 # ---------------------------------------------------------------- incarcare
@@ -176,7 +254,11 @@ def valideaza_csv(cale):
     - val_loss / val_acc / test_acc NEGOALE (inclusiv 'nan') pe un rand care nu e ultimul al epocii ->
       eroare (decizia lui Alin: acolo doar gol = neevaluat; un fisier scris cu to_csv(na_rep='nan')
       e respins). Pe ultimul rand al epocii 'nan' = valoare nefinita reala (conteaza la divergenta),
-      iar gol = neevaluat (epoca si rularea sunt incomplete, S1)."""
+      iar gol = neevaluat (epoca si rularea sunt incomplete, S1).
+    - congestion goala sau diferita de 0/1 -> eroare (PLAN.md: 0/1);
+    - D7 (oprire la primul loss nefinit): ultimul rand al rularii are train_loss 'nan'/'inf' si val_* (si
+      test_acc) 'nan' sau goale. E acceptat fara regula speciala: e ultimul rand al ultimei epoci, unde
+      ambele forme sunt permise; interpretarea (divergenta, nu incompleta) e in epoci() / rulari()."""
     nume = str(cale)
     erori, avert = [], []
     try:
@@ -205,6 +287,10 @@ def valideaza_csv(cale):
             v = float(t.at[i, c])
             if not (math.isfinite(v) and v == int(v)):
                 erori.append(f"{loc(i)}, coloana {c}: trebuie sa fie intreg, nu '{t.at[i, c]}'")
+            elif c == "congestion" and v not in (0, 1):
+                erori.append(f"{loc(i)}, coloana congestion: trebuie sa fie 0 sau 1 (PLAN.md, D3), nu '{t.at[i, c]}'")
+    for i in t.index[t["congestion"] == ""]:
+        erori.append(f"{loc(i)}, coloana congestion: celula goala (trebuie sa fie 0 sau 1)")
     for i in t.index[(t["val_acc"] == "") != (t["val_loss"] == "")]:
         erori.append(f"{loc(i)}, coloanele val_loss/val_acc: una e goala si cealalta nu "
                      f"(val_loss='{t.at[i, 'val_loss']}', val_acc='{t.at[i, 'val_acc']}')")
@@ -320,6 +406,9 @@ def epoci(df):
     garanteaza ca celelalte randuri au val_* goale); epoca e
     completa daca acel rand e evaluat (celula val_acc nu e goala; in memorie: val_acc nu e NaN).
     O epoca taiata (validatorul o permite doar ca ultima epoca) are completa=False si val_* NaN.
+    D7: daca ULTIMUL rand al rularii are train_loss nefinit si val_acc nefinit/gol, epoca lui e epoca de
+    oprire (oprire=True): completa=False chiar daca val_acc e scris 'nan' (marcaj, nu evaluare). Un
+    val_acc finit pe acel rand e o evaluare reala -> epoca ramane completa (oprire=True totusi).
     test_acc = ultima valoare din epoca."""
     df = df.sort_values(CHEIE + ["step"], kind="stable")
     evaluat = df["evaluat"] if "evaluat" in df else df["val_acc"].notna()
@@ -330,6 +419,12 @@ def epoci(df):
         ep["test_acc"] = g["test_acc"].last()
     capat = df.assign(_evaluat=evaluat.to_numpy()).groupby(CHEIE + ["epoch"]).tail(1).set_index(CHEIE + ["epoch"])
     ep = ep.join(capat[["val_loss", "val_acc", "_evaluat"]], how="left").rename(columns={"_evaluat": "completa"})
+    # D7: ultimul rand al rularii cu train_loss nefinit
+    ultim = df.groupby(CHEIE).tail(1).set_index(CHEIE + ["epoch"])
+    oprit = ultim.index[~np.isfinite(ultim["train_loss"].to_numpy(dtype=float))]
+    ep["oprire"] = ep.index.isin(oprit)
+    marcaj = ep["oprire"] & ~np.isfinite(ep["val_acc"].to_numpy(dtype=float))
+    ep.loc[marcaj, "completa"] = False
     ep.loc[~ep["completa"], ["val_loss", "val_acc"]] = np.nan
     return ep.reset_index()
 
@@ -363,7 +458,10 @@ def rulari(df, marja=0.10, extra_clase=None, epoci_planificate=None):
     valideaza_csv inainte (train_loss nu e niciodata gol, deci orice NaN in train_loss e nefinit real).
     Incompleta = ultima epoca taiata (fara validare) sau mai putine epoci complete decat epocile
     planificate ale METODEI (epoci_planificate_per_rulare). Incompleta NU inseamna divergenta.
-    loss_ultima_epoca e doar informativ."""
+    oprita_nefinit (D7) = ultimul rand al rularii are train_loss nefinit -> divergenta, NU incompleta.
+    epoci_completate_sansa = epocile planificate lipsa, completate cu sansa in aria sub curba si in TTA,
+    doar la rularile oprite D7 (COMPLETARE_SANSA). taiata_divergenta_reluare = incompleta, divergenta si
+    necompletata (de reluat). loss_ultima_epoca e doar informativ."""
     metrica, _ = metrica_finala(df)
     ep = epoci(df)
     nef_tr = df.groupby(CHEIE)["train_loss"].apply(lambda s: bool((~np.isfinite(s)).any()))
@@ -393,6 +491,7 @@ def rulari(df, marja=0.10, extra_clase=None, epoci_planificate=None):
                                    ("acc_lipsa", crit_lipsa)] if v]
         divergenta = bool(criterii)
         randuri.append(dict(zip(CHEIE, cheie), nr_epoci=len(e), n_epoci_fara_val=len(e_tot) - len(e),
+                            oprita_nefinit=bool(e_tot["oprire"].any()),
                             ultima_epoca_completa=int(e["epoch"].iloc[-1]) if len(e) else np.nan,
                             val_acc_finala=val_fin, acc_finala=acc, metrica=metrica, sansa=sansa,
                             loss_ultima_epoca=loss_ult,
@@ -410,7 +509,15 @@ def rulari(df, marja=0.10, extra_clase=None, epoci_planificate=None):
                       + ", ".join(f"{k[2]}={v}" for k, v in mx.items()) + "). Fara --epoci, fiecare metoda e "
                       "comparata cu propriul maxim: o metoda taiata la aceeasi epoca in toate rularile NU apare "
                       "ca incompleta. Dati --epoci N (sau METODA=N).")
-    r["incompleta"] = (r["nr_epoci"] < r["epoci_planificate"]) | (r["n_epoci_fara_val"] > 0)
+    # D7: o rulare oprita la loss nefinit e divergenta (criteriul nefinit), NU incompleta
+    r["incompleta"] = ((r["nr_epoci"] < r["epoci_planificate"]) | (r["n_epoci_fara_val"] > 0)) & ~r["oprita_nefinit"]
+    # epocile planificate lipsa care primesc sansa in aria sub curba / TTA (F1: implicit doar rularile D7)
+    completez = r["oprita_nefinit"] if COMPLETARE_SANSA == "d7" else r["divergenta"]
+    r["epoci_completate_sansa"] = np.where(completez,
+                                           (r["epoci_planificate"] - r["nr_epoci"]).clip(lower=0), 0).astype(int)
+    # F1: rulare taiata (incompleta, fara oprire D7) si divergenta (ex. doar pe acuratete): NU se completeaza
+    # cu sansa (ar fi discontinuu: 0.199 vs 0.201 la epoca 2 muta aria cu ~0.07); se semnaleaza -> de reluat
+    r["taiata_divergenta_reluare"] = r["incompleta"] & r["divergenta"] & (r["epoci_completate_sansa"] == 0)
     peste = r[r.nr_epoci > r.epoci_planificate]
     if len(peste):
         print("[atentie] rulari cu mai multe epoci complete decat cele planificate:\n"
@@ -419,6 +526,16 @@ def rulari(df, marja=0.10, extra_clase=None, epoci_planificate=None):
         print("[atentie] rulari INCOMPLETE (epoca fara validare sau mai putine epoci complete; evaluate la"
               " ultima epoca completa, raman in tabele, n_incomplete):\n"
               + r[r.incompleta][CHEIE + ["nr_epoci", "n_epoci_fara_val"]].to_string(index=False))
+    if r["oprita_nefinit"].any():
+        print("[atentie] rulari OPRITE la loss nefinit (D7: ultimul rand cu train_loss nan/inf): DIVERGENTE, "
+              "NU incomplete; epocile planificate lipsa -> sansa in arie si TTA:\n"
+              + r[r.oprita_nefinit][CHEIE + ["nr_epoci", "epoci_planificate", "criterii"]].to_string(index=False))
+    if r["taiata_divergenta_reluare"].any():
+        print("[ATENTIE] rulari TAIATE si DIVERGENTE fara oprire D7 (ex. divergente doar pe acuratete la ultima "
+              "epoca completa): NU sunt completate cu sansa in arie/TTA; acuratetea finala = sansa. "
+              "RELUATI-LE (taiata_divergenta_reluare):\n"
+              + r[r.taiata_divergenta_reluare][CHEIE + ["nr_epoci", "epoci_planificate", "val_acc_finala",
+                                                         "criterii"]].to_string(index=False))
     lipsa = r[~r.divergenta & r.acc.isna()]
     if len(lipsa):
         print(f"[atentie] {len(lipsa)} rulari nedivergente fara {metrica} final -> NaN in medii:\n"
@@ -428,10 +545,52 @@ def rulari(df, marja=0.10, extra_clase=None, epoci_planificate=None):
 
 # ---------------------------------------------------------------- tabele
 
+def seteaza_metode(metode_tcp=None, baselines=None):
+    """Ordinea de baza a metodelor (TCP, apoi baseline, in ordinea listelor). Apelat din main cu
+    --metode-tcp / --baselines; intoarce ordinea veche (ca main sa o poata reface)."""
+    global ORDINE_METODE
+    vechi = ORDINE_METODE
+    tcp = METODE_TCP if metode_tcp is None else list(metode_tcp)
+    bl = BASELINES if baselines is None else list(baselines)
+    ORDINE_METODE = list(dict.fromkeys(list(tcp) + list(bl)))
+    return vechi
+
+
+def parinte(metoda, candidati):
+    """Cel mai lung nume din candidati de forma metoda = parinte + separator + sufix (ex. aimd_sigur ->
+    aimd), sau None. Separatori: SEPARATORI_VARIANTA."""
+    gasite = [c for c in candidati if c != metoda and len(metoda) > len(c) + 1
+              and metoda.startswith(c) and metoda[len(c)] in SEPARATORI_VARIANTA]
+    return max(gasite, key=len) if gasite else None
+
+
+def ordine_metode(prezente, ordine_baza=None):
+    """Ordinea metodelor prezente: radacinile in ordinea de baza (ORDINE_METODE), apoi cele necunoscute
+    fara parinte (alfabetic); fiecare varianta imediat dupa parintele ei (variantele aceluiasi parinte
+    alfabetic). Un parinte absent din date tot fixeaza locul variantelor lui. Determinista."""
+    baza = list(ORDINE_METODE if ordine_baza is None else ordine_baza)
+    prezente = sorted(set(map(str, prezente)))
+    toate = list(dict.fromkeys(baza + prezente))
+    copii = {m: [] for m in toate}
+    radacini = []
+    for m in toate:
+        p = parinte(m, toate)
+        (copii[p] if p is not None else radacini).append(m)
+    radacini = [m for m in baza if m in radacini] + sorted(m for m in radacini if m not in baza)
+    out = []
+
+    def emite(m):
+        if m in prezente:
+            out.append(m)
+        for c in sorted(copii[m]):
+            emite(c)
+    for m in radacini:
+        emite(m)
+    return out
+
+
 def _ordine(df, col="method"):
-    cunoscute = [m for m in ORDINE_METODE if m in set(df[col])]
-    restul = sorted(set(df[col]) - set(cunoscute))
-    return pd.Categorical(df[col], categories=cunoscute + restul, ordered=True)
+    return pd.Categorical(df[col].astype(str), categories=ordine_metode(df[col]), ordered=True)
 
 
 def _medie_std(g, col):
@@ -464,8 +623,9 @@ def divergente(r):
         n_nefinit=("criterii", lambda s: _are_criteriu(s, "nefinit")),
         n_acc=("criterii", lambda s: _are_criteriu(s, "acc")),
         n_acc_lipsa=("criterii", lambda s: _are_criteriu(s, "acc_lipsa")),
-        n_incomplete=("incompleta", "sum")).reset_index()
-    for c in ("n_div", "n_nefinit", "n_acc", "n_acc_lipsa", "n_incomplete"):
+        n_incomplete=("incompleta", "sum"), n_oprite_nefinit=("oprita_nefinit", "sum"),
+        n_taiate_div_reluare=("taiata_divergenta_reluare", "sum")).reset_index()
+    for c in ("n_div", "n_nefinit", "n_acc", "n_acc_lipsa", "n_incomplete", "n_oprite_nefinit", "n_taiate_div_reluare"):
         t[c] = t[c].astype(int)
     t["method"] = _ordine(t)
     return t.sort_values(GRUP + ["method"]).reset_index(drop=True)
@@ -487,11 +647,14 @@ def robustete_lr0(r):
     return t.sort_values(GRUP + ["method"]).reset_index(drop=True)
 
 
-def metode_necunoscute(r, baselines=None):
-    """Metodele din date care nu sunt nici baseline (lista data), nici metode TCP cunoscute.
-    O astfel de metoda nu intra in tinta de time-to-accuracy chiar daca e un baseline cu alt nume."""
+def metode_necunoscute(r, baselines=None, metode_tcp=None):
+    """Metodele din date care nu sunt nici baseline (lista data), nici metode TCP (lista data), nici
+    variante ale unei metode TCP (parinte + separator + sufix, ex. aimd_sigur). O astfel de metoda nu
+    intra in tinta de time-to-accuracy chiar daca e un baseline cu alt nume."""
     baselines = BASELINES if baselines is None else list(baselines)
-    return sorted(set(r["method"].astype(str)) - set(baselines) - set(METODE_TCP))
+    tcp = METODE_TCP if metode_tcp is None else list(metode_tcp)
+    rest = set(r["method"].astype(str)) - set(baselines) - set(tcp)
+    return sorted(m for m in rest if parinte(m, tcp) is None)
 
 
 def tinta_tta(r, prag, baselines=None):
@@ -528,15 +691,18 @@ def epoca_stabila(epoci_, val_acc, tinta):
 
 def time_to_accuracy(df, r, prag=0.9, baselines=None):
     """Per rulare: epoca de la care val_acc ramane >= tinta pana la final (vezi epoca_stabila), pe
-    epocile COMPLETE. Rularile care nu termina peste tinta (inclusiv fara nicio epoca completa):
-    epoca NaN, atins=False (numarate, nu scoase).
+    epocile COMPLETE + epocile planificate lipsa ale rularilor oprite D7 cu val_acc = sansa
+    (epoci_completate). F4 (TTA_DIVERGENT_NEATINS): ORICE rulare divergenta e neatinsa (epoca NaN,
+    atins=False), oricate epoci ar fi terminat, ca la acuratetea finala (divergent -> sansa);
+    epoca_prima_atingere ramane cea bruta. Rularile care nu termina peste tinta (inclusiv fara nicio
+    epoca completa): epoca NaN, atins=False (numarate, nu scoase).
     epoca_cenzurata = epoca, sau E+1 daca neatins, cu E = epocile planificate ale METODEI rularii
     (r['epoci_planificate']: --epoci, altfel maximul din (dataset, model, metoda)). E o margine
     inferioara a timpului real, dar nu depinde de care rulari au atins tinta (S3).
     Intoarce (per_rulare, per_configuratie, per_metoda, tinte)."""
     tinte = tinta_tta(r, prag, baselines)
-    ep = epoci(df)
-    ep = ep[ep.completa]
+    # epocile complete + sansa pe epocile planificate lipsa ale rularilor oprite D7
+    ep = epoci_completate(epoci(df), r)
     pe_rulare = {k: e.sort_values("epoch") for k, e in ep.groupby(CHEIE, sort=True)}
     randuri = []
     for _, rr in r.sort_values(CHEIE).iterrows():
@@ -549,6 +715,8 @@ def time_to_accuracy(df, r, prag=0.9, baselines=None):
             epoca, prima = np.nan, np.nan
         else:
             epoca, prima = epoca_stabila(e["epoch"].to_numpy(), e["val_acc"].to_numpy(), tinta)
+        if TTA_DIVERGENT_NEATINS and bool(rr["divergenta"]):
+            epoca = np.nan                       # F4: divergent -> neatins (ca acc -> sansa)
         cenz = int(rr["epoci_planificate"]) + 1
         randuri.append(dict(zip(CHEIE, cheie), tinta=tinta, atins=not np.isnan(epoca), epoca=epoca,
                             epoca_cenzurata=cenz if np.isnan(epoca) else epoca, valoare_cenzura=cenz,
@@ -573,15 +741,101 @@ def time_to_accuracy(df, r, prag=0.9, baselines=None):
     return per_rulare, agrega(CONFIG), agrega(GRUP + ["method"]), tinte
 
 
-def aria_sub_curba(df, extra_clase=None):
-    """Media val_acc pe toate epocile, per rulare, apoi medie +- std pe seed-uri per configuratie."""
-    ep = epoci(df)
-    ep["sansa"] = ep["dataset"].map(lambda d: 1.0 / nr_clase(d, extra_clase))
-    ep["val_acc_c"] = ep["val_acc"].where(np.isfinite(ep["val_acc"]), ep["sansa"])
-    per_rulare = ep.groupby(CHEIE)["val_acc_c"].mean().rename("arie").reset_index()
+def epoci_completate(ep, r):
+    """Epocile COMPLETE din ep (iesirea lui epoci) + epocile planificate lipsa ale rularilor oprite (D7)
+    (r['epoci_completate_sansa'] > 0, vezi COMPLETARE_SANSA), cu val_acc = sansa si completata_sansa=True. Epocile adaugate
+    continua numerotarea dupa ultima epoca completa (0 daca rularea nu are niciuna)."""
+    ep = ep[ep.completa].assign(completata_sansa=False)
+    adaug = []
+    for _, rr in r[r["epoci_completate_sansa"] > 0].iterrows():
+        start = 0 if pd.isna(rr["ultima_epoca_completa"]) else int(rr["ultima_epoca_completa"]) + 1
+        for k in range(int(rr["epoci_completate_sansa"])):
+            adaug.append({**{c: rr[c] for c in CHEIE}, "epoch": start + k, "val_acc": float(rr["sansa"]),
+                          "completa": False, "completata_sansa": True})
+    if adaug:
+        ep = pd.concat([ep, pd.DataFrame(adaug)], ignore_index=True)
+    return ep.sort_values(CHEIE + ["epoch"], kind="stable").reset_index(drop=True)
+
+
+def aria_sub_curba(df, extra_clase=None, r=None, marja=0.10, epoci_planificate=None):
+    """Per rulare: media val_acc pe epocile COMPLETE (val_acc nefinit pe o epoca completa -> sansa; o
+    epoca taiata nu intra). Rularile oprite la NaN/inf (D7, oprita_nefinit) cu mai putine epoci complete
+    decat cele planificate primesc sansa pe fiecare epoca planificata lipsa (epoci_completate;
+    COMPLETARE_SANSA). Apoi medie +- std (ddof=1)
+    pe seed-uri per configuratie. r = iesirea lui rulari (calculata aici daca lipseste).
+    O rulare fara nicio epoca completa si nedivergenta are arie NaN (numarata in n_fara_arie)."""
+    if r is None:
+        r = rulari(df, marja, extra_clase, epoci_planificate)
+    ep = epoci_completate(epoci(df), r)
+    sansa = r.set_index(CHEIE)["sansa"]
+    ep["sansa"] = sansa.reindex(pd.MultiIndex.from_frame(ep[CHEIE])).to_numpy()
+    ep["val_acc_c"] = ep["val_acc"].where(np.isfinite(ep["val_acc"].astype(float)), ep["sansa"])
+    arie = ep.groupby(CHEIE)["val_acc_c"].mean()
+    per_rulare = r[CHEIE + ["divergenta", "incompleta", "epoci_completate_sansa"]].copy()
+    per_rulare["arie"] = arie.reindex(pd.MultiIndex.from_frame(per_rulare[CHEIE])).to_numpy()
     g = per_rulare.groupby(CONFIG, sort=False)
     medie, std = _medie_std(g, "arie")
-    t = pd.DataFrame({"n_rulari": g.size(), "arie_medie": medie, "arie_std": std}).reset_index()
+    t = pd.DataFrame({"n_rulari": g.size(), "n_div": g["divergenta"].sum().astype(int),
+                      "n_incomplete": g["incompleta"].sum().astype(int),
+                      "n_completate_sansa": (g["epoci_completate_sansa"].apply(lambda s: int((s > 0).sum()))),
+                      "n_fara_arie": g["arie"].apply(lambda s: int(s.isna().sum())),
+                      "arie_medie": medie, "arie_std": std}).reset_index()
+    t["method"] = _ordine(t)
+    return t.sort_values(GRUP + ["method", "lr0"]).reset_index(drop=True)
+
+
+def congestii_per_rulare(df):
+    """Per rulare (toate randurile, inclusiv o epoca taiata si randul de oprire D7):
+    n_pasi = numarul de randuri (pasi logati); n_congestii = suma coloanei congestion;
+    congestii_la_1000_pasi = 1000 * n_congestii / n_pasi;
+    lr_mediu_congestie = media lr-ului INAINTE de scadere pe pasii cu congestion == 1 = lr-ul randului
+    anterior din aceeasi rulare (lr0 pt primul rand). Presupune ca lr e logat DUPA pasul schedulerului
+    (ca in src/experiment_digits.py:142,145: on_batch_end, apoi get_lr()); de confirmat pt train.py.
+    lr_mediu_dupa_congestie = media lr de pe randul cu congestion == 1 (dupa scadere; secundar).
+    NaN daca rularea nu are congestii."""
+    d = df.sort_values(CHEIE + ["step"], kind="stable")
+    inainte = d.groupby(CHEIE, sort=False)["lr"].shift(1).fillna(d["lr0"])
+    c1 = d["congestion"] == 1
+    d = d.assign(_lr_inainte=inainte.where(c1), _lr_dupa=d["lr"].where(c1))
+    g = d.groupby(CHEIE, sort=True)
+    t = pd.DataFrame({"n_pasi": g.size(), "n_congestii": g["congestion"].sum().astype(int),
+                      "lr_mediu_congestie": g["_lr_inainte"].mean(),
+                      "lr_mediu_dupa_congestie": g["_lr_dupa"].mean()}).reset_index()
+    t["congestii_la_1000_pasi"] = 1000.0 * t["n_congestii"] / t["n_pasi"]
+    return t
+
+
+def tabel_congestii(df, metode_tcp=None):
+    """Per (dataset, model, metoda, lr0): medie +- std (ddof=1) pe seed-uri a n_pasi, n_congestii,
+    congestii_la_1000_pasi si lr_mediu_congestie (lr inainte de scadere; vezi congestii_per_rulare), plus
+    media lr_mediu_dupa_congestie (secundar). Mediile de lr sunt doar peste rularile cu congestii
+    (n_cu_congestii); n_fara_congestii spune cate rulari lipsesc din ele. O metoda care nu e TCP
+    (metode_tcp sau varianta a uneia) si nu are niciun rand cu congestion == 1 in (dataset, model) ->
+    status "n.a.", valori de congestie NaN (n_pasi ramane)."""
+    tcp = METODE_TCP if metode_tcp is None else list(metode_tcp)
+    pr = congestii_per_rulare(df)
+    are = pr.groupby(GRUP + ["method"])["n_congestii"].transform("sum") > 0
+    e_tcp = pr["method"].map(lambda m: m in tcp or parinte(m, tcp) is not None)
+    pr["status"] = np.where(e_tcp | are, "ok", "n.a.")
+    g = pr.groupby(CONFIG, sort=False)
+    m_p, s_p = _medie_std(g, "n_pasi")
+    m_n, s_n = _medie_std(g, "n_congestii")
+    m_r, s_r = _medie_std(g, "congestii_la_1000_pasi")
+    m_lr, s_lr = _medie_std(g, "lr_mediu_congestie")
+    n_cu = g["n_congestii"].apply(lambda s: int((s > 0).sum()))
+    t = pd.DataFrame({"status": g["status"].first(), "n_rulari": g.size(), "n_cu_congestii": n_cu,
+                      "n_fara_congestii": g.size() - n_cu,
+                      "n_pasi_medie": m_p, "n_pasi_std": s_p,
+                      "n_congestii_medie": m_n, "n_congestii_std": s_n,
+                      "congestii_la_1000_pasi_medie": m_r, "congestii_la_1000_pasi_std": s_r,
+                      "lr_mediu_congestie_medie": m_lr, "lr_mediu_congestie_std": s_lr,
+                      "lr_mediu_dupa_congestie_medie": g["lr_mediu_dupa_congestie"].mean()}).reset_index()
+    na = t["status"] == "n.a."
+    for c in ("n_cu_congestii", "n_fara_congestii"):
+        t[c] = t[c].astype("Int64")
+        t.loc[na, c] = pd.NA
+    t.loc[na, ["n_congestii_medie", "n_congestii_std", "congestii_la_1000_pasi_medie", "congestii_la_1000_pasi_std",
+               "lr_mediu_congestie_medie", "lr_mediu_congestie_std", "lr_mediu_dupa_congestie_medie"]] = np.nan
     t["method"] = _ordine(t)
     return t.sort_values(GRUP + ["method", "lr0"]).reset_index(drop=True)
 
@@ -701,27 +955,46 @@ def test_pereche(x, ref):
         rand.update(t_stat=float(t.statistic), p_ttest=float(t.pvalue))
     if rand["p_minim_posibil"] > 0.05:
         mesaje.append(f"doar {nenule} diferente nenule -> Wilcoxon nu poate da p < "
-                      f"{rand['p_minim_posibil']:.3g}; p<0.05 imposibil")
+                      f"{rand['p_minim_posibil']:.3g}; p exact < 0.05 imposibil; p aproximativ (legaturi) nu e interpretabil")
     return rand, mesaje
 
 
-def _compara(r, referinta, chei_pereche, col):
-    """metoda vs referinta pe perechile chei_pereche, per (dataset, model), Holm peste metode."""
+def variante(metode):
+    """{varianta: parinte} pt metodele din lista care au parintele (parinte + separator + sufix) tot in lista."""
+    metode = list(metode)
+    return {v: p for v in metode if (p := parinte(v, metode)) is not None}
+
+
+def _compara(r, referinta, chei_pereche, col, familie="principala"):
+    """Teste pereche pe perechile chei_pereche, per (dataset, model), Holm in fiecare familie.
+    familie='principala': fiecare metoda vs referinta, FARA variante (FAMILIE_FARA_VARIANTE; o varianta =
+      nume parinte + separator + sufix cu parintele prezent in acelasi (dataset, model), ex. aimd_sigur).
+    familie='ablatie': fiecare varianta vs parintele ei si vs referinta (daca referinta nu e chiar parintele),
+      Holm doar in aceasta familie separata. Coloana 'referinta' = metoda cu care se compara."""
     rezultate, mesaje = [], []
     for (d, m), e in r.groupby(GRUP):
         metode = sorted(set(e.method))
         if referinta not in metode:
             raise ValueError(f"metoda de referinta '{referinta}' lipseste pt ({d}, {m}); "
                              f"metode disponibile: {', '.join(metode)}")
-        ref = e[e.method == referinta].set_index(chei_pereche)[col]
+        var = variante(metode)
+        if familie == "principala":
+            perechi = [(met, referinta, None) for met in metode
+                       if met != referinta and not (FAMILIE_FARA_VARIANTE and met in var)]
+        else:
+            perechi = []
+            for v in ordine_metode(var):
+                perechi.append((v, var[v], "vs parinte"))
+                if referinta not in (v, var[v]):
+                    perechi.append((v, referinta, "vs referinta"))
         bloc = []
-        for met in metode:
-            if met == referinta:
-                continue
+        for met, comp, tip in perechi:
             x = e[e.method == met].set_index(chei_pereche)[col]
-            rand, msg = test_pereche(x, ref)
-            mesaje += [f"({d}, {m}) {met}: {txt}" for txt in msg]
-            bloc.append(dict(dataset=d, model=m, method=met, referinta=referinta, **rand))
+            y = e[e.method == comp].set_index(chei_pereche)[col]
+            rand, msg = test_pereche(x, y)
+            mesaje += [f"({d}, {m}) {met} vs {comp}: {txt}" if tip else f"({d}, {m}) {met}: {txt}" for txt in msg]
+            bloc.append(dict(dataset=d, model=m, method=met, referinta=comp,
+                             **({"tip_comparatie": tip} if tip else {}), **rand))
         if bloc:
             b = pd.DataFrame(bloc)
             b["p_ttest_holm"] = holm(b["p_ttest"])
@@ -730,14 +1003,22 @@ def _compara(r, referinta, chei_pereche, col):
     t = pd.concat(rezultate, ignore_index=True) if rezultate else pd.DataFrame()
     if not t.empty:
         t["method"] = _ordine(t)
-        t = t.sort_values(GRUP + ["method"]).reset_index(drop=True)
+        t = t.sort_values(GRUP + ["method"], kind="stable").reset_index(drop=True)
+        t = t[[c for c in COLOANE_TESTE if c in t] + [c for c in t if c not in COLOANE_TESTE]]
     return t, mesaje
 
 
-def teste_statistice(r, referinta="cosine"):
-    """[grid-wide (all lr0)] Fiecare metoda vs referinta pe perechi (seed, lr0), per (dataset, model).
+# ordinea coloanelor in tabelele de teste: Wilcoxon (PRIMAR) inaintea t-testului (SECUNDAR)
+COLOANE_TESTE = ["dataset", "model", "method", "referinta", "tip_comparatie", "n_perechi", "n_excluse_nan",
+                 "n_nenule", "dif_medie", "dif_mediana", "castiga", "pierde", "egal",
+                 "w_stat", "p_wilcoxon", "metoda_wilcoxon", "p_wilcoxon_holm", "p_minim_posibil",
+                 "t_stat", "df_t", "p_ttest", "t_degenerat", "p_ttest_holm"]
+
+
+def teste_statistice(r, referinta="cosine", familie="principala"):
+    """[grid-wide (all lr0)] Teste pe perechi (seed, lr0), per (dataset, model); familie: vezi _compara.
     Ridica ValueError daca referinta lipseste dintr-un (dataset, model)."""
-    return _compara(r, referinta, ["seed", "lr0"], "acc")
+    return _compara(r, referinta, ["seed", "lr0"], "acc", familie)
 
 
 def selectie_tuned_lr0(r):
@@ -779,10 +1060,10 @@ def tabel_tuned_lr0(sel):
     return t.sort_values(GRUP + ["method"]).reset_index(drop=True)
 
 
-def teste_tuned_lr0(sel, referinta="cosine"):
-    """[tuned lr0 (selected on validation)] metoda vs referinta pe seed-uri (perechi dupa seed)."""
+def teste_tuned_lr0(sel, referinta="cosine", familie="principala"):
+    """[tuned lr0 (selected on validation)] teste pe seed-uri (perechi dupa seed); familie: vezi _compara."""
     t, mesaje = _compara(sel.assign(method=sel["method"].astype(str)), referinta, ["seed"],
-                         "acc_raportata")
+                         "acc_raportata", familie)
     if not t.empty:
         t.insert(0, "comparatie", ETICHETA_TUNED)
         t.insert(1, "metrica", sel["metrica"].iloc[0])
@@ -792,7 +1073,17 @@ def teste_tuned_lr0(sel, referinta="cosine"):
 # ---------------------------------------------------------------- figuri
 
 def _stil(metoda):
-    return STIL_METODA.get(metoda, ("#52514e", ":", "x"))
+    """(culoare, linie, marker). Metodele din STIL_METODA au stil fix; o varianta (parinte + separator
+    + sufix, ex. aimd_sigur) ia culoarea parintelui cu linie '-.' si marker romb; altfel stil determinist
+    din crc32(nume) (acelasi la fiecare rulare, nu depinde de ce alte metode sunt in date)."""
+    metoda = str(metoda)
+    if metoda in STIL_METODA:
+        return STIL_METODA[metoda]
+    p = parinte(metoda, list(STIL_METODA))
+    if p is not None:
+        return (STIL_METODA[p][0],) + STIL_VARIANTA
+    h = zlib.crc32(metoda.encode("utf-8"))
+    return CULORI[h % len(CULORI)], ":", MARKERI_NECUNOSCUTE[(h // len(CULORI)) % len(MARKERI_NECUNOSCUTE)]
 
 
 def _salveaza(fig, folder, nume):
@@ -863,9 +1154,7 @@ def grafic_curbe(df, folder, eticheta="", nota=""):
         fig, ax = plt.subplots(figsize=(7, 4.2))
         g = e.groupby(["method", "epoch"])["val_acc"]
         agg = pd.DataFrame({"medie": g.mean(), "std": g.std(ddof=1), "n": g.count()}).reset_index()
-        metode = [x for x in ORDINE_METODE if x in set(agg.method)] + \
-            sorted(set(agg.method) - set(ORDINE_METODE))
-        for met in metode:
+        for met in ordine_metode(agg.method):
             s = agg[agg.method == met]
             c, ls, mk = _stil(met)
             x = s.epoch + 1
@@ -934,7 +1223,13 @@ def main(argv=None):
     p.add_argument("--nr-clase", nargs="*", default=[], metavar="DATASET=K",
                    help=f"suprascrie nr. de clase (implicit: {NR_CLASE})")
     p.add_argument("--baselines", default=",".join(BASELINES),
-                   help="metodele baseline (separate prin virgula) pt tinta de time-to-accuracy")
+                   help="metodele baseline (separate prin virgula) pt tinta de time-to-accuracy si ordinea "
+                        "in tabele (dupa metodele TCP)")
+    p.add_argument("--metode-tcp", default=",".join(METODE_TCP),
+                   help="metodele TCP (separate prin virgula): ordinea in tabele/figuri si tabelul de congestii. "
+                        f"'{ABLATIE_AIMD}' (ablatia AIMD cu lr_max = lr_sigur) e un nume PROVIZORIU, de confirmat "
+                        "cu echipa. Un nume parinte+separator+sufix (ex. aimd_sigur) e tratat ca varianta: rand "
+                        "propriu, imediat dupa parinte, niciodata unit cu el")
     p.add_argument("--epoci", nargs="*", default=[], metavar="N|METODA=N",
                    help="epoci planificate: N pt toate metodele si/sau METODA=N per metoda. Rularile cu mai "
                         "putine epoci complete sunt incomplete; TTA neatins se cenzureaza la N+1. Implicit: "
@@ -946,12 +1241,20 @@ def main(argv=None):
     p.add_argument("--out", default="rezultate")
     p.add_argument("--eticheta", default=None, help="prefix pt fisiere (implicit: numele folderului)")
     a = p.parse_args(argv)
+    baselines = [x.strip() for x in a.baselines.split(",") if x.strip()]
+    metode_tcp = [x.strip() for x in a.metode_tcp.split(",") if x.strip()]
+    vechi = seteaza_metode(metode_tcp, baselines)
+    try:
+        return _analizeaza(a, baselines, metode_tcp)
+    finally:
+        globals()["ORDINE_METODE"] = vechi        # ordinea globala revine (ex. intre teste)
 
+
+def _analizeaza(a, baselines, metode_tcp):
     extra = {}
     for x in a.nr_clase:
         k, v = x.split("=")
         extra[k] = int(v)
-    baselines = [x.strip() for x in a.baselines.split(",") if x.strip()]
     vt = a.val_este_test
     eticheta = a.eticheta if a.eticheta is not None else Path(a.folder.rstrip("/")).name
     dir_tab, dir_fig = os.path.join(a.out, "tabele"), os.path.join(a.out, "figuri")
@@ -983,6 +1286,24 @@ def main(argv=None):
     metrica, motiv = metrica_finala(df)
     r = rulari(df, a.marja, extra, epoci_spec)
 
+    # F2: fara --epoci, implicitul (maximul per metoda) e gresit daca o metoda se opreste devreme -> eroare
+    if epoci_spec is None:
+        motive = []
+        if r["oprita_nefinit"].any():
+            motive.append(f"{int(r.oprita_nefinit.sum())} rulari oprite la loss nefinit (D7)")
+        for (d, m), e in r.groupby(GRUP):
+            mx = e.groupby("method")["nr_epoci"].max()
+            if mx.nunique() > 1:
+                motive.append(f"({d}, {m}): maximul de epoci complete difera intre metode ("
+                              + ", ".join(f"{k}={v}" for k, v in mx.items()) + ")")
+        if motive:
+            text = ("fara --epoci, epocile planificate ar fi maximul fiecarei metode, deci o metoda oprita devreme "
+                    "ar parea completa / rapida: " + "; ".join(motive)
+                    + ". Dati --epoci N (sau METODA=N) cu numarul PLANIFICAT de epoci.")
+            if EPOCI_OBLIGATORII:
+                sys.exit("EROARE: " + text)
+            print("[ATENTIE] " + text)
+
     # verific referinta inainte de orice export, ca sa nu raman cu iesiri pe jumatate
     for (d, m), e in r.groupby(GRUP):
         if a.referinta not in set(e.method):
@@ -992,22 +1313,24 @@ def main(argv=None):
 
     print(DEFINITII.format(metrica=metrica, motiv=motiv, marja=a.marja, baselines=", ".join(baselines),
                            prag=a.prag, referinta=a.referinta, grid=ETICHETA_GRID, tuned=ETICHETA_TUNED,
+                           metode_tcp=", ".join(metode_tcp),
                            nota_val=f"\n- ATENTIE: {NOTA_VAL_TEST}." if vt else "",
                            epoci_txt=(f"epocile planificate ale metodei (--epoci {' '.join(a.epoci)}; metodele "
                                       "fara valoare: maximul din (dataset, model, metoda))" if a.epoci else
                                       "epocile planificate ale metodei = maximul de epoci complete din "
                                       "acelasi (dataset, model, metoda) (implicit; dati --epoci)")))
-    necunoscute = metode_necunoscute(r, baselines)
+    necunoscute = metode_necunoscute(r, baselines, metode_tcp)
     if necunoscute:
         print("\n" + "!" * 78 + f"\n[ATENTIE] metode necunoscute: {', '.join(necunoscute)}.\n"
-              f"Nu sunt nici baseline ({', '.join(baselines)}), nici TCP ({', '.join(METODE_TCP)}).\n"
+              f"Nu sunt nici baseline ({', '.join(baselines)}), nici TCP ({', '.join(metode_tcp)}).\n"
               "NU intra in tinta de time-to-accuracy. Daca sunt baseline-uri, dati-le cu --baselines.\n"
               + "!" * 78)
     print(f"\n{len(r)} rulari din {a.folder}: " + ", ".join(
         f"{d}/{m}: {e.method.nunique()} metode, {e.lr0.nunique()} lr0, {e.seed.nunique()} seed-uri"
         for (d, m), e in r.groupby(GRUP)))
-    print(f"rulari divergente: {int(r.divergenta.sum())}, incomplete: {int(r.incompleta.sum())} "
-          f"(toate raman in tabele)")
+    print(f"rulari divergente: {int(r.divergenta.sum())} (din care oprite la loss nefinit, D7: "
+          f"{int(r.oprita_nefinit.sum())}), incomplete: {int(r.incompleta.sum())} (toate raman in tabele)")
+    print("ordinea metodelor: " + ", ".join(ordine_metode(r.method)))
     if r.groupby(CONFIG)["seed"].nunique().max() < 2:
         print("[info] un singur seed per configuratie -> std nu se calculeaza (apare ca --)")
     if vt:
@@ -1020,13 +1343,21 @@ def main(argv=None):
     t_div = divergente(r)
     t_rob = robustete_lr0(r)
     tta_rulari, tta, tta_met, tinte = time_to_accuracy(df, r, a.prag, baselines)
-    t_arie = aria_sub_curba(df, extra)
+    t_arie = aria_sub_curba(df, extra, r=r)
+    t_cong = tabel_congestii(df, metode_tcp)
     t_test, mesaje = teste_statistice(r, a.referinta)
     if not t_test.empty:
         t_test.insert(0, "comparatie", ETICHETA_GRID)
     sel = selectie_tuned_lr0(r)
     t_tuned = tabel_tuned_lr0(sel)
     t_test_tuned, mesaje_tuned = teste_tuned_lr0(sel, a.referinta)
+    # F7: familia separata a variantelor (ablatii): varianta vs parinte si vs referinta
+    t_abl, mesaje_abl = teste_statistice(r, a.referinta, familie="ablatie")
+    if not t_abl.empty:
+        t_abl.insert(0, "comparatie", ETICHETA_GRID)
+    t_abl_tuned, mesaje_abl_tuned = teste_tuned_lr0(sel, a.referinta, familie="ablatie")
+    mesaje += [f"[ablatie] {x}" for x in mesaje_abl]
+    mesaje_tuned += [f"[ablatie] {x}" for x in mesaje_abl_tuned]
 
     _afiseaza(f"Acuratete finala [{ETICHETA_GRID}] ({metrica}; divergent -> sansa)", t_final)
     _afiseaza("Rulari divergente / incomplete per metoda (pe criterii; o rulare poate avea mai multe)", t_div)
@@ -1039,11 +1370,16 @@ def main(argv=None):
               f" = {ti['tinta']:.4f}")
     _afiseaza("Time-to-accuracy per (metoda, lr0)", tta)
     _afiseaza(f"Time-to-accuracy per metoda [{ETICHETA_GRID}] (cenzurat: neatins = E+1)", tta_met)
-    _afiseaza("Aria sub curba val_acc", t_arie)
-    _afiseaza(f"Teste statistice vs {a.referinta} [{ETICHETA_GRID}], perechi (seed, lr0)", t_test)
+    _afiseaza("Aria sub curba val_acc (epoci complete; oprite la NaN (D7): epocile planificate lipsa -> sansa)", t_arie)
+    _afiseaza("Congestii per (metoda, lr0): n_congestii si lr mediu la congestie (n.a. = non-TCP fara congestii)",
+              t_cong)
+    _afiseaza(f"Teste statistice vs {a.referinta} [{ETICHETA_GRID}], perechi (seed, lr0); Wilcoxon primar, t-test secundar", t_test)
     _afiseaza(f"Selectia lr0 [{ETICHETA_TUNED}]", sel)
     _afiseaza(f"Acuratete finala [{ETICHETA_TUNED}] ({metrica})", t_tuned)
-    _afiseaza(f"Teste pereche vs {a.referinta} [{ETICHETA_TUNED}], perechi pe seed", t_test_tuned)
+    _afiseaza(f"Teste pereche vs {a.referinta} [{ETICHETA_TUNED}], perechi pe seed; Wilcoxon primar, t-test secundar", t_test_tuned)
+    _afiseaza(f"Ablatii (variante vs parinte si vs {a.referinta}) [{ETICHETA_GRID}], familie Holm separata", t_abl)
+    _afiseaza(f"Ablatii (variante vs parinte si vs {a.referinta}) [{ETICHETA_TUNED}], familie Holm separata",
+              t_abl_tuned)
     if t_test.empty or t_test["n_perechi"].max() < 2:
         print("[info] prea putine perechi -> testele statistice nu se pot face")
     for msg in mesaje:
@@ -1064,10 +1400,11 @@ def main(argv=None):
         exp(tta_met, f"tta_gridwide_{eticheta}",
             f"Time-to-accuracy per metoda, {ETICHETA_GRID}. epoca\\_medie\\_atinse doar pe rularile care ating "
             "tinta; cenzurat: neatins = E+1")
-    exp(t_arie, f"arie_{eticheta}", "Aria sub curba val\\_acc")
+    exp(t_arie, f"arie_{eticheta}", f"Aria sub curba val\\_acc. {NOTA_ARIE}")
+    exp(t_cong, f"congestii_{eticheta}", f"Congestii per (metoda, lr0), medie $\\pm$ std pe seed-uri. {NOTA_CONGESTII}")
     if len(t_test):
         exp(t_test, f"teste_gridwide_{eticheta}",
-            f"Teste pereche fata de {a.referinta}, {ETICHETA_GRID}, perechi (seed, lr0). {NOTA_DIV} {NOTA_HOLM}")
+            f"Teste pereche fata de {a.referinta}, {ETICHETA_GRID}, perechi (seed, lr0). {NOTA_TESTE} {NOTA_DIV} {NOTA_HOLM}")
     if len(sel):
         exp(sel, f"tuned_lr0_selectie_{eticheta}", f"Selectia lr0, {ETICHETA_TUNED}. {NOTA_TUNED} {NOTA_DIV}")
         exp(t_tuned, f"tuned_lr0_final_{eticheta}",
@@ -1075,7 +1412,16 @@ def main(argv=None):
     if len(t_test_tuned):
         exp(t_test_tuned, f"tuned_lr0_teste_{eticheta}",
             f"Teste pereche fata de {a.referinta}, {ETICHETA_TUNED}, perechi pe seed (n mic, putere foarte "
-            f"mica). {NOTA_TUNED} {NOTA_HOLM}")
+            f"mica). {NOTA_TESTE} {NOTA_TUNED} {NOTA_HOLM}")
+    if len(t_abl):
+        exp(t_abl, f"ablatie_gridwide_{eticheta}",
+            f"Ablatii: fiecare varianta vs parintele ei si vs {a.referinta}, {ETICHETA_GRID}, perechi (seed, lr0). "
+            f"{NOTA_ABLATIE} {NOTA_TESTE} {NOTA_DIV}")
+    if len(t_abl_tuned):
+        exp(t_abl_tuned, f"tuned_lr0_ablatie_{eticheta}",
+            f"Ablatii: fiecare varianta vs parintele ei si vs {a.referinta}, {ETICHETA_TUNED}, perechi pe seed. "
+            f"{NOTA_ABLATIE} {NOTA_TESTE} {NOTA_TUNED} Cu n seed-uri, p exact Wilcoxon $\\ge$ p\\_minim\\_posibil "
+            f"= 2/2\\textsuperscript{{n}} (n = 3: 0.25).")
 
     nume_metrica = "acuratete test" if metrica == "test_acc" else "acuratete finala (val_acc)"
     nota_fig = f"ATENTIE: {NOTA_VAL_TEST}." if vt else ""

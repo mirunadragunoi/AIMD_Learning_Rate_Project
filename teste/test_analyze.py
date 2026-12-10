@@ -292,10 +292,13 @@ def test_time_to_accuracy_fara_baseline_nu_crapa():
 
 # ---------------------------------------------------------------- arie
 
-def test_aria_sub_curba():
-    # (0.5 + 0.7 + 0.9) / 3 = 0.7; a doua rulare are o epoca NaN -> sansa 0.1: (0.5 + 0.1 + 0.9) / 3 = 0.5
-    df = df_din(rulare(seed=0), rulare(seed=1, val_acc=(0.5, np.nan, 0.9)))
-    t = an.aria_sub_curba(df)
+def test_aria_sub_curba(tmp_path):
+    # (0.5 + 0.7 + 0.9) / 3 = 0.7; a doua rulare are val_acc scris 'nan' la epoca 1 (epoca COMPLETA,
+    # val nefinit) -> sansa 0.1: (0.5 + 0.1 + 0.9) / 3 = 0.5. Medie 0.6.
+    # (o epoca din mijloc fara validare e eroare de format, deci NaN-ul vine din CSV, scris explicit)
+    scrie_csv(rulare(seed=0), tmp_path / "s0.csv")
+    scrie_csv(rulare(seed=1, val_acc=(0.5, 0.7, 0.9)), tmp_path / "s1.csv", {(5, "val_acc"): "nan"})
+    t = an.aria_sub_curba(an.incarca_tot(tmp_path))
     assert t.loc[0, "arie_medie"] == pytest.approx(0.6)
     assert t.loc[0, "arie_std"] == pytest.approx(np.std([0.7, 0.5], ddof=1))
 
@@ -383,7 +386,7 @@ def test_cli_referinta_lipsa_iese_cu_mesaj(tmp_path):
 
 def test_un_singur_seed_nu_crapa(tmp_path, capsys):
     rulare(method="constant", val_acc=(0.3, 0.8)).to_csv(tmp_path / "c.csv", index=False)
-    rulare(method="aimd").to_csv(tmp_path / "a.csv", index=False)
+    rulare(method="aimd", val_acc=(0.5, 0.9)).to_csv(tmp_path / "a.csv", index=False)   # tot 2 epoci (F2)
     out = tmp_path / "iesiri"
     an.main([str(tmp_path / "c.csv").rsplit("/", 1)[0], "--referinta", "constant", "--out", str(out)])
     text = capsys.readouterr().out
@@ -543,7 +546,8 @@ def test_baselines_parametru_si_metode_necunoscute(tmp_path, capsys):
     ti = an.tinta_tta(r, 0.9, baselines=["constant", "cosine_annealing"])[("digits", "mlp")]
     assert ti["tinta"] == pytest.approx(0.891) and ti["baseline"] == "cosine_annealing"
     assert an.metode_necunoscute(r, ["constant", "cosine_annealing"]) == []
-    for i, d in enumerate([rulare(method="cosine_annealing", val_acc=(0.5, 0.99)), rulare(method="constant")]):
+    for i, d in enumerate([rulare(method="cosine_annealing", val_acc=(0.5, 0.99)),
+                           rulare(method="constant", val_acc=(0.5, 0.6))]):          # aceleasi epoci (F2)
         d.to_csv(tmp_path / f"{i}.csv", index=False)
     an.main([str(tmp_path), "--referinta", "constant", "--out", str(tmp_path / "o")])
     assert "metode necunoscute: cosine_annealing" in capsys.readouterr().out
@@ -580,7 +584,7 @@ def test_val_este_test_marcheaza_toate_iesirile(tmp_path, monkeypatch):
     out = tmp_path / "cu"
     an.main([str(tmp_path), "--referinta", "constant", "--out", str(out), "--eticheta", "x", "--val-este-test"])
     csvuri = sorted((out / "tabele").glob("*.csv"))
-    assert len(csvuri) == 12   # final, divergente, rulari, robustete, tta x3, arie, teste_gridwide, tuned x3
+    assert len(csvuri) == 13   # final, divergente, rulari, robustete, tta x3, arie, congestii, teste_gridwide, tuned x3
     for f in csvuri:
         assert pd.read_csv(f)["val_este_test"].all(), f.name
         assert "val = test" in f.with_suffix(".tex").read_text(), f.name
@@ -851,3 +855,393 @@ def test_validator_epocile_incep_de_la_0(tmp_path):
     # fisier digits-style numerotat de la 0 -> trece
     _scrie_digits(rulare(val_acc=(0.5, 0.6, 0.7)), tmp_path / "c.csv")
     assert an.valideaza_csv(tmp_path / "c.csv") == ([], [])
+
+
+# ---------------------------------------------------------------- 10 dec: D7, arie pe epoci complete, congestii,
+# nume de metode configurabile (ablatia aimd_sigur), Wilcoxon primar
+
+def _d7(tmp_path, nume="d7.csv", train="nan", val="nan", test_acc=None, seed=1, val_acc=(0.5, 0.8, 0.9),
+        method="aimd"):
+    """Rulare de 3 epoci planificate oprita (D7) la step 7 (epoca 2, randul 2 din 3; step 8 nu mai exista).
+    Ultimul rand: train_loss = train ('nan'/'inf' = D7; un numar = taiere cu loss finit), val_loss/val_acc
+    (si test_acc daca exista coloana) = val ('nan' sau '' = gol)."""
+    d = rulare(method=method, seed=seed, val_acc=val_acc, test_acc=test_acc).iloc[:-1].copy()
+    i = d.index[-1]
+    explicit = {(i, "train_loss"): train, (i, "val_loss"): val, (i, "val_acc"): val}
+    if test_acc is not None:
+        explicit[(i, "test_acc")] = val
+    return scrie_csv(d, tmp_path / nume, explicit)
+
+
+@pytest.mark.parametrize("train,val", [("nan", "nan"), ("nan", ""), ("inf", "nan"), ("-inf", "")])
+def test_d7_oprita_la_nan_e_divergenta_nu_incompleta(tmp_path, train, val):
+    # s0 completa (0.5, 0.8, 0.9); s1 oprita la step 7 (epoca 2) cu train_loss nefinit.
+    # Asteptat s1: validatorul o accepta; epoci complete 0, 1 (epoca 2 = epoca de oprire, nu completa nici cu
+    # val 'nan'); criterii = 'nefinit' (val_acc finala 0.8 > 0.2, deci nici acc, nici acc_lipsa);
+    # divergenta, acc = sansa 0.1, incompleta False, epoci_completate_sansa = 3 - 2 = 1
+    scrie_csv(rulare(seed=0, val_acc=(0.5, 0.8, 0.9)), tmp_path / "s0.csv")
+    _d7(tmp_path, train=train, val=val)
+    assert an.valideaza_folder(tmp_path)[0] == []
+    r = an.rulari(an.incarca_tot(tmp_path)).set_index("seed")
+    assert r.loc[1, "oprita_nefinit"] and r.loc[1, "divergenta"] and r.loc[1, "criterii"] == "nefinit"
+    assert not r.loc[1, "incompleta"]
+    assert r.loc[1, "nr_epoci"] == 2 and r.loc[1, "ultima_epoca_completa"] == 1
+    assert r.loc[1, "val_acc_finala"] == pytest.approx(0.8) and r.loc[1, "acc"] == pytest.approx(0.1)
+    assert r.loc[1, "epoci_completate_sansa"] == 1
+    assert not r.loc[0, "oprita_nefinit"] and not r.loc[0, "divergenta"] and r.loc[0, "epoci_completate_sansa"] == 0
+    # nicio tabela nu o numara ca incompleta
+    r = r.reset_index()
+    assert an.tabel_final(r).loc[0, "n_incomplete"] == 0 and an.tabel_final(r).loc[0, "n_div"] == 1
+    t = an.divergente(r).loc[0]
+    assert t["n_incomplete"] == 0 and t["n_div"] == 1 and t["n_nefinit"] == 1 and t["n_oprite_nefinit"] == 1
+    assert t["n_acc_lipsa"] == 0
+
+
+def test_d7_cu_test_acc_nan_si_raportare_test_acc(tmp_path):
+    # coloana test_acc: s0 completa cu test_acc 0.88; s1 D7 cu train 'inf' si val_*/test_acc 'nan' pe ultimul
+    # rand -> metrica test_acc; s1 divergenta -> acc = sansa 0.1; medie (0.88 + 0.1) / 2 = 0.49
+    scrie_csv(rulare(seed=0, val_acc=(0.5, 0.8, 0.9), test_acc=0.88), tmp_path / "s0.csv")
+    _d7(tmp_path, train="inf", val="nan", test_acc=0.88)
+    assert an.valideaza_folder(tmp_path)[0] == []
+    r = an.rulari(an.incarca_tot(tmp_path))
+    assert set(r.metrica) == {"test_acc"}
+    t = an.tabel_final(r)
+    assert t.loc[0, "acc_medie"] == pytest.approx(0.49) and t.loc[0, "n_incomplete"] == 0
+
+
+def test_taiere_cu_loss_finit_ramane_incompleta(tmp_path):
+    # acelasi fisier ca la D7, dar train_loss finit (1.0) si val gol pe ultimul rand -> taiata (timeout):
+    # incompleta, NU divergenta, NU oprita_nefinit, acc 0.8 (epoca 1), fara completare cu sansa
+    scrie_csv(rulare(seed=0, val_acc=(0.5, 0.8, 0.9)), tmp_path / "s0.csv")
+    _d7(tmp_path, train="1.0", val="")
+    r = an.rulari(an.incarca_tot(tmp_path)).set_index("seed")
+    assert r.loc[1, "incompleta"] and not r.loc[1, "divergenta"] and not r.loc[1, "oprita_nefinit"]
+    assert r.loc[1, "acc"] == pytest.approx(0.8) and r.loc[1, "epoci_completate_sansa"] == 0
+    assert an.divergente(r.reset_index()).loc[0, "n_incomplete"] == 1
+
+
+def test_validator_d7_respinge_in_continuare_val_loss_gol_cu_val_acc_nan(tmp_path):
+    # D7 nu relaxeaza regula 'val_loss si val_acc amandoua goale sau amandoua scrise'
+    d = rulare(val_acc=(0.5, 0.8, 0.9)).iloc[:-1].copy()
+    scrie_csv(d, tmp_path / "a.csv", {(7, "train_loss"): "nan", (7, "val_acc"): "nan"})
+    erori, _ = an.valideaza_csv(tmp_path / "a.csv")
+    assert len(erori) == 1 and "val_loss/val_acc: una e goala" in erori[0]
+    # si o valoare pe un rand din interiorul epocii de oprire ramane eroare
+    scrie_csv(d, tmp_path / "b.csv", {(7, "train_loss"): "nan", (7, "val_acc"): "nan", (7, "val_loss"): "nan",
+                                      (6, "val_acc"): "nan", (6, "val_loss"): "nan"})
+    erori, _ = an.valideaza_csv(tmp_path / "b.csv")
+    assert len(erori) == 2 and all("rand 8 (step=6)" in e and "nu e ultimul al epocii 2" in e for e in erori)
+
+
+def test_arie_incompleta_doar_epoci_complete_si_d7_completata_cu_sansa(tmp_path):
+    # 3 epoci planificate (s0 completa). Sansa digits 0.1.
+    # s0: (0.5 + 0.8 + 0.9) / 3 = 0.733333
+    # s1 taiata cu loss finit (incompleta, nedivergenta): doar epocile complete (0.5 + 0.8) / 2 = 0.65
+    #     (inainte: epoca taiata -> sansa, (0.5 + 0.8 + 0.1) / 3 = 0.466667)
+    # s2 D7 (divergenta, oprita in epoca 2): (0.5 + 0.8 + 0.1) / 3 = 0.466667 (epoca 2 planificata -> sansa)
+    scrie_csv(rulare(seed=0, val_acc=(0.5, 0.8, 0.9)), tmp_path / "s0.csv")
+    _d7(tmp_path, "s1.csv", train="1.0", val="", seed=1)
+    _d7(tmp_path, "s2.csv", train="nan", val="nan", seed=2)
+    df = an.incarca_tot(tmp_path)
+    r = an.rulari(df)
+    t = an.aria_sub_curba(df, r=r)
+    vals = [(0.5 + 0.8 + 0.9) / 3, 0.65, (0.5 + 0.8 + 0.1) / 3]
+    assert t.loc[0, "arie_medie"] == pytest.approx(np.mean(vals))
+    assert t.loc[0, "arie_std"] == pytest.approx(np.std(vals, ddof=1))
+    assert t.loc[0, "n_rulari"] == 3 and t.loc[0, "n_div"] == 1 and t.loc[0, "n_incomplete"] == 1
+    assert t.loc[0, "n_completate_sansa"] == 1 and t.loc[0, "n_fara_arie"] == 0
+    # fara r: aceeasi valoare (r calculat intern)
+    assert an.aria_sub_curba(df).loc[0, "arie_medie"] == pytest.approx(np.mean(vals))
+    # cu --epoci 5: D7 primeste sansa pe 3 epoci: (0.5 + 0.8 + 3 * 0.1) / 5 = 0.32; s0 si s1 nedivergente,
+    # deci tot pe epocile lor complete (0.733333, 0.65) desi sunt incomplete fata de 5
+    r5 = an.rulari(df, epoci_planificate=5)
+    t5 = an.aria_sub_curba(df, r=r5)
+    vals5 = [(0.5 + 0.8 + 0.9) / 3, 0.65, 0.32]
+    assert t5.loc[0, "arie_medie"] == pytest.approx(np.mean(vals5))
+
+
+def test_tta_rulare_d7_nu_atinge_tinta(tmp_path):
+    # constant (baseline): 0.3, 0.5, 0.8 -> tinta 0.9 * 0.8 = 0.72
+    # aimd D7: 0.75, 0.8, apoi oprita in epoca 2. Pe epocile complete ar fi 'stabil' de la epoca 1;
+    # cu epoca 2 planificata -> sansa 0.1 < 0.72 -> neatins, cenzurat la 3 + 1 = 4
+    scrie_csv(rulare(method="constant", seed=1, val_acc=(0.3, 0.5, 0.8)), tmp_path / "c.csv")
+    _d7(tmp_path, val_acc=(0.75, 0.8, 0.9))
+    # (cu --epoci 3; fara --epoci, implicitul = maximul METODEI = 2 epoci complete, deci nimic de completat:
+    # limita G4 cunoscuta, avertizata; vezi ultimul assert)
+    df = an.incarca_tot(tmp_path)
+    pr = an.time_to_accuracy(df, an.rulari(df, epoci_planificate=3), prag=0.9)[0].set_index("method")
+    assert pr.loc["constant", "tinta"] == pytest.approx(0.72)
+    assert not pr.loc["aimd", "atins"] and np.isnan(pr.loc["aimd", "epoca"])
+    assert pr.loc["aimd", "epoca_cenzurata"] == 4 and pr.loc["aimd", "epoca_prima_atingere"] == 1
+    assert pr.loc["constant", "epoca"] == 3
+    # fara --epoci: implicitul (maximul metodei = 2) nu completeaza nimic, dar F4 (divergent -> neatins) o
+    # prinde oricum; main refuza oricum sa ruleze fara --epoci aici (F2)
+    r_impl = an.rulari(df)
+    assert r_impl.set_index("method").loc["aimd", "epoci_completate_sansa"] == 0
+    assert np.isnan(an.time_to_accuracy(df, r_impl, prag=0.9)[0].set_index("method").loc["aimd", "epoca"])
+
+
+def _cu_congestii(d, randuri, lr):
+    d = d.copy()
+    for i, l in zip(randuri, lr):
+        d.loc[i, "congestion"] = 1
+        d.loc[i, "lr"] = l
+    return d
+
+
+def test_tabel_congestii():
+    # aimd lr0=0.01: s0 congestii la randurile 2 (lr dupa 0.005) si 5 (lr dupa 0.0025); randurile anterioare
+    #                (1, 4) au lr 0.01 -> lr INAINTE mediu 0.01, dupa 0.00375; n 2, n_pasi 9;
+    #                s1 fara congestii -> n 0, lr NaN.
+    #   n_congestii: medie (2 + 0) / 2 = 1, std ddof=1 = sqrt(((2-1)^2 + (0-1)^2) / 1) = sqrt(2)
+    #   la 1000 pasi: 2000/9 = 222.22 si 0 -> medie 111.11, std sqrt(2) * 111.11
+    #   lr_mediu_congestie: doar s0 -> medie 0.01, std NaN (o singura valoare); n_cu 1, n_fara 1
+    # aimd_sigur (varianta TCP) fara congestii -> status ok, n 0 +- 0, lr NaN, n_fara 2
+    # constant (baseline) fara congestii -> n.a., toate valorile NaN
+    # plateau (baseline) cu o congestie (rand 4, lr 0.004) -> inclus (ok): n 1, lr 0.004
+    df = df_din(_cu_congestii(rulare(seed=0), [2, 5], [0.005, 0.0025]), rulare(seed=1),
+                rulare(method="aimd_sigur", seed=0), rulare(method="aimd_sigur", seed=1),
+                rulare(method="constant"), _cu_congestii(rulare(method="plateau"), [4], [0.004]))
+    pr = an.congestii_per_rulare(df).set_index(["method", "seed"])
+    assert pr.loc[("aimd", 0), "n_congestii"] == 2 and pr.loc[("aimd", 0), "lr_mediu_congestie"] == pytest.approx(0.01)
+    assert pr.loc[("aimd", 0), "lr_mediu_dupa_congestie"] == pytest.approx(0.00375)
+    assert pr.loc[("aimd", 0), "n_pasi"] == 9 and pr.loc[("aimd", 0), "congestii_la_1000_pasi"] == pytest.approx(2000 / 9)
+    assert pr.loc[("aimd", 1), "n_congestii"] == 0 and np.isnan(pr.loc[("aimd", 1), "lr_mediu_congestie"])
+    t = an.tabel_congestii(df).set_index("method")
+    assert list(t.index) == ["aimd", "aimd_sigur", "constant", "plateau"]
+    a = t.loc["aimd"]
+    assert a["status"] == "ok" and a["n_rulari"] == 2 and a["n_cu_congestii"] == 1 and a["n_fara_congestii"] == 1
+    assert a["n_congestii_medie"] == pytest.approx(1) and a["n_congestii_std"] == pytest.approx(math.sqrt(2))
+    assert a["lr_mediu_congestie_medie"] == pytest.approx(0.01) and np.isnan(a["lr_mediu_congestie_std"])
+    assert a["lr_mediu_dupa_congestie_medie"] == pytest.approx(0.00375)
+    assert a["n_pasi_medie"] == 9 and a["n_pasi_std"] == 0
+    assert a["congestii_la_1000_pasi_medie"] == pytest.approx(1000 / 9)
+    assert a["congestii_la_1000_pasi_std"] == pytest.approx(math.sqrt(2) * 1000 / 9)
+    s = t.loc["aimd_sigur"]
+    assert s["status"] == "ok" and s["n_congestii_medie"] == 0 and s["n_congestii_std"] == 0
+    assert s["n_fara_congestii"] == 2 and np.isnan(s["lr_mediu_congestie_medie"])
+    c = t.loc["constant"]
+    assert c["status"] == "n.a." and pd.isna(c["n_cu_congestii"]) and np.isnan(c["n_congestii_medie"])
+    p = t.loc["plateau"]
+    assert p["status"] == "ok" and p["n_congestii_medie"] == 1 and p["lr_mediu_congestie_medie"] == pytest.approx(0.01)
+    assert p["lr_mediu_dupa_congestie_medie"] == pytest.approx(0.004)
+    assert c["n_pasi_medie"] == 9 and np.isnan(c["congestii_la_1000_pasi_medie"])
+
+
+def test_ordine_metode_variante_dupa_parinte_si_necunoscute_la_final():
+    baza = ["aimd", "reno", "constant", "cosine"]
+    # aimd_sigur dupa aimd; aimd-x dupa aimd (alfabetic intre variante); reno_v2 dupa reno; zeta, alfa la final
+    # (alfabetic); 'aimdx' NU e varianta (fara separator) -> necunoscuta; cosine absent: cosine_w ii ia locul
+    prez = ["zeta", "constant", "aimd_sigur", "reno_v2", "aimd", "alfa", "aimd-x", "reno", "aimdx", "cosine_w"]
+    assert an.ordine_metode(prez, baza) == ["aimd", "aimd-x", "aimd_sigur", "reno", "reno_v2", "constant",
+                                            "cosine_w", "aimdx", "alfa", "zeta"]
+    assert an.parinte("aimd_sigur", baza) == "aimd" and an.parinte("aimdx", baza) is None
+    # stiluri: varianta = culoarea parintelui, alta linie; necunoscuta = determinist
+    assert an._stil("aimd_sigur") == (an._stil("aimd")[0], "-.", "D") and an._stil("aimd_sigur") != an._stil("aimd")
+    assert an._stil("zeta") == an._stil("zeta") and an._stil("zeta")[1] == ":"
+
+
+def test_ablatie_aimd_sigur_rand_propriu_peste_tot(tmp_path, monkeypatch):
+    # aimd (0.9) si aimd_sigur (0.6) pe 2 lr0 x 2 seed-uri, referinta constant (0.5); reno (0.7).
+    # Asteptat: randuri separate in toate tabelele, ordinea aimd, aimd_sigur, reno, constant;
+    # in figuri cate o linie per metoda (legenda contine si aimd, si aimd_sigur)
+    for s in range(2):
+        for lr0 in (0.01, 0.1):
+            for met, acc in (("aimd", 0.9), ("aimd_sigur", 0.6), ("reno", 0.7), ("constant", 0.5)):
+                rulare(method=met, seed=s, lr0=lr0, val_acc=(0.4, acc + s / 100)).to_csv(
+                    tmp_path / f"{met}_{lr0}_{s}.csv", index=False)
+    etichete = []
+    original = an._salveaza
+    monkeypatch.setattr(an, "_salveaza", lambda fig, folder, nume: (
+        etichete.append((nume, fig.axes[0].get_legend_handles_labels()[1])), original(fig, folder, nume)))
+    out = tmp_path / "o"
+    an.main([str(tmp_path), "--referinta", "constant", "--out", str(out), "--eticheta", "x"])
+    tab = out / "tabele"
+    f = pd.read_csv(tab / "final_gridwide_x.csv")
+    assert list(dict.fromkeys(f.method)) == ["aimd", "aimd_sigur", "reno", "constant"]
+    assert f.groupby("method")["n_rulari"].sum().to_dict() == {"aimd": 4, "aimd_sigur": 4, "reno": 4, "constant": 4}
+    fa = f.set_index(["method", "lr0"])
+    assert fa.loc[("aimd", 0.01), "acc_medie"] == pytest.approx(0.905)
+    assert fa.loc[("aimd_sigur", 0.01), "acc_medie"] == pytest.approx(0.605)
+    for nume in ("divergente_x", "robustete_gridwide_x", "tta_gridwide_x", "tuned_lr0_final_x"):
+        assert list(pd.read_csv(tab / f"{nume}.csv").method) == ["aimd", "aimd_sigur", "reno", "constant"], nume
+    for nume in ("arie_x", "congestii_x", "tta_x"):
+        assert list(dict.fromkeys(pd.read_csv(tab / f"{nume}.csv").method)) == \
+            ["aimd", "aimd_sigur", "reno", "constant"], nume
+    # F7: familia principala FARA varianta; aimd_sigur e in tabelele de ablatie (vs aimd, vs constant)
+    for nume in ("teste_gridwide_x", "tuned_lr0_teste_x"):
+        assert list(pd.read_csv(tab / f"{nume}.csv").method) == ["aimd", "reno"], nume
+    for nume in ("ablatie_gridwide_x", "tuned_lr0_ablatie_x"):
+        ab = pd.read_csv(tab / f"{nume}.csv")
+        assert list(zip(ab.method, ab.referinta, ab.tip_comparatie)) == \
+            [("aimd_sigur", "aimd", "vs parinte"), ("aimd_sigur", "constant", "vs referinta")], nume
+    # congestii: toate rularile logheaza 0 -> metodele TCP (si varianta) 'ok' cu 0, baseline-ul 'n.a.'
+    # (textul 'n.a.' ramane text la recitirea CSV-ului, nu devine NaN ca 'n/a')
+    cg = pd.read_csv(tab / "congestii_x.csv")
+    assert set(cg[cg.method == "constant"].status) == {"n.a."}
+    assert set(cg[cg.method != "constant"].status) == {"ok"} and (cg[cg.method != "constant"].n_congestii_medie == 0).all()
+    assert len(etichete) == 3          # sensibilitate + 2 x curbe
+    for nume, lab in etichete:
+        assert [x for x in lab if x in ("aimd", "aimd_sigur", "reno", "constant")] == \
+            ["aimd", "aimd_sigur", "reno", "constant"], nume
+    # --metode-tcp: alt nume de ablatie, tot dupa parinte; ordinea globala revine dupa main
+    for f_ in tmp_path.glob("aimd_sigur_*.csv"):
+        d = pd.read_csv(f_)
+        d["method"] = "aimd_lrmax"
+        d.to_csv(f_, index=False)
+    an.main([str(tmp_path), "--referinta", "constant", "--out", str(out), "--eticheta", "y",
+             "--metode-tcp", "reno,aimd,aimd_lrmax"])
+    assert list(pd.read_csv(tab / "divergente_y.csv").method) == ["reno", "aimd", "aimd_lrmax", "constant"]
+    assert an.ORDINE_METODE == an.METODE_TCP + an.BASELINES
+
+
+def test_tabele_de_teste_wilcoxon_primar_inaintea_t_testului(tmp_path):
+    # ordinea coloanelor: w_stat, p_wilcoxon, metoda_wilcoxon, p_wilcoxon_holm, p_minim_posibil, apoi
+    # t_stat, df_t, p_ttest, t_degenerat, p_ttest_holm; valorile neschimbate (aceeasi functie test_pereche)
+    for s in range(3):
+        rulare(method="constant", seed=s, val_acc=(0.3, 0.5)).to_csv(tmp_path / f"c{s}.csv", index=False)
+        rulare(method="aimd", seed=s, val_acc=(0.3, 0.6 + s / 100)).to_csv(tmp_path / f"a{s}.csv", index=False)
+    out = tmp_path / "o"
+    an.main([str(tmp_path), "--referinta", "constant", "--out", str(out), "--eticheta", "x"])
+    w = ["w_stat", "p_wilcoxon", "metoda_wilcoxon", "p_wilcoxon_holm", "p_minim_posibil"]
+    tt = ["t_stat", "df_t", "p_ttest", "t_degenerat", "p_ttest_holm"]
+    for nume in ("teste_gridwide_x", "tuned_lr0_teste_x"):
+        t = pd.read_csv(out / "tabele" / f"{nume}.csv")
+        cols = list(t.columns)
+        assert cols[cols.index("w_stat"):cols.index("w_stat") + 10] == w + tt, nume
+        # dif 0.1, 0.11, 0.12, fara legaturi -> Wilcoxon exact p = 2/8 = 0.25
+        assert t.loc[0, "p_wilcoxon"] == pytest.approx(0.25) and t.loc[0, "metoda_wilcoxon"] == "exact"
+        assert "Wilcoxon signed-rank = test primar" in (out / "tabele" / f"{nume}.tex").read_text()
+
+
+# ---------------------------------------------------------------- 10 dec, runda 2 (reviews/2026-12-10_stats.md)
+
+def _d7_epoca0(tmp_path, seed, method="aimd_sigur"):
+    # o singura linie: step 0, epoca 0, train_loss nan, val_* nan -> oprita D7 fara nicio epoca completa
+    d = rulare(method=method, seed=seed, val_acc=(0.5,)).iloc[[0]].copy()
+    scrie_csv(d, tmp_path / f"{method}_s{seed}.csv",
+              {(0, "train_loss"): "nan", (0, "val_loss"): "nan", (0, "val_acc"): "nan"})
+
+
+def test_d7_la_epoca_0_cere_epoci_si_cu_epoci_da_sansa(tmp_path):
+    # F2 + F9: aimd_sigur, 3 seed-uri oprite la step 0; constant 4 epoci (0.3, 0.5, 0.7, 0.8).
+    # Fara --epoci -> eroare (altfel E = 0: arie NaN, TTA cenzurat la 1, 'cea mai rapida').
+    # Cu --epoci 4: arie aimd_sigur = (4 x 0.1) / 4 = 0.1 la fiecare seed; TTA neatins, cenzura 5.
+    for s in range(3):
+        _d7_epoca0(tmp_path, s)
+        scrie_csv(rulare(method="constant", seed=s, val_acc=(0.3, 0.5, 0.7, 0.8)), tmp_path / f"c{s}.csv")
+    assert an.valideaza_folder(tmp_path)[0] == []
+    out = tmp_path / "o"
+    with pytest.raises(SystemExit) as ex:
+        an.main([str(tmp_path), "--referinta", "constant", "--out", str(out), "--eticheta", "x"])
+    assert "--epoci" in str(ex.value.code) and "3 rulari oprite la loss nefinit (D7)" in str(ex.value.code)
+    assert not out.exists()
+    an.main([str(tmp_path), "--referinta", "constant", "--out", str(out), "--eticheta", "x", "--epoci", "4"])
+    ar = pd.read_csv(out / "tabele" / "arie_x.csv").set_index("method")
+    assert ar.loc["aimd_sigur", "arie_medie"] == pytest.approx(0.1) and ar.loc["aimd_sigur", "n_completate_sansa"] == 3
+    assert ar.loc["aimd_sigur", "n_fara_arie"] == 0
+    tm = pd.read_csv(out / "tabele" / "tta_gridwide_x.csv").set_index("method")
+    assert tm.loc["aimd_sigur", "n_atins"] == 0 and tm.loc["aimd_sigur", "epoca_medie_cenzurata"] == 5
+    dv = pd.read_csv(out / "tabele" / "divergente_x.csv").set_index("method")
+    assert dv.loc["aimd_sigur", "n_oprite_nefinit"] == 3 and dv.loc["aimd_sigur", "n_incomplete"] == 0
+
+
+def test_f2_maxime_diferite_fara_epoci_e_eroare_toy_like_nu(tmp_path):
+    # aimd 2 epoci, constant 3, fara --epoci -> eroare; acelasi numar de epoci -> ruleaza
+    rulare(method="aimd", val_acc=(0.5, 0.9)).to_csv(tmp_path / "a.csv", index=False)
+    rulare(method="constant", val_acc=(0.3, 0.5, 0.8)).to_csv(tmp_path / "c.csv", index=False)
+    with pytest.raises(SystemExit) as ex:
+        an.main([str(tmp_path), "--referinta", "constant", "--out", str(tmp_path / "o")])
+    assert "maximul de epoci complete difera intre metode (aimd=2, constant=3)" in str(ex.value.code)
+    an.main([str(tmp_path), "--referinta", "constant", "--out", str(tmp_path / "o"), "--epoci", "3"])
+
+
+def test_taiata_divergenta_pe_acuratete_nu_e_completata_si_e_semnalata(capsys):
+    # F1: 30 epoci planificate, taiata dupa 2: [0.15, 0.199] -> divergenta (0.199 <= 0.2), incompleta.
+    # NU se completeaza cu sansa: arie = (0.15 + 0.199) / 2 = 0.1745 (runda 1 dadea (0.349 + 28 x 0.1) / 30 = 0.105);
+    # [0.15, 0.201] -> nedivergenta: arie 0.1755 -> continuu (diferenta 0.001, nu 0.07)
+    for va, div, arie in (((0.15, 0.199), True, 0.1745), ((0.15, 0.201), False, 0.1755)):
+        df = rulare(val_acc=va)
+        r = an.rulari(df, epoci_planificate=30)
+        assert r.loc[0, "divergenta"] == div and r.loc[0, "incompleta"] and r.loc[0, "epoci_completate_sansa"] == 0
+        assert r.loc[0, "taiata_divergenta_reluare"] == div
+        assert an.aria_sub_curba(df, r=r).loc[0, "arie_medie"] == pytest.approx(arie)
+        assert an.divergente(r).loc[0, "n_taiate_div_reluare"] == int(div)
+    an.rulari(rulare(val_acc=(0.15, 0.199)), epoci_planificate=30)
+    assert "RELUATI-LE" in capsys.readouterr().out
+
+
+def test_d7_cu_val_acc_finit_pe_ultima_epoca_tta_neatins(tmp_path):
+    # F4: aimd 3 epoci (0.75, 0.8, 0.95); ultimul rand: train_loss 'nan', val_loss 'nan', val_acc 0.95 (finit)
+    # -> epoca 2 completa, divergenta (nefinit), nimic de completat; TTA: tinta 0.72 (constant 0.8) -> fara F4
+    # ar fi atinsa la epoca 1; cu F4 neatins (prima atingere ramane 1). Aria: val_acc brut (0.75+0.8+0.95)/3
+    scrie_csv(rulare(method="constant", seed=1, val_acc=(0.3, 0.5, 0.8)), tmp_path / "c.csv")
+    scrie_csv(rulare(val_acc=(0.75, 0.8, 0.95)), tmp_path / "a.csv", {(8, "train_loss"): "nan", (8, "val_loss"): "nan"})
+    df = an.incarca_tot(tmp_path)
+    r = an.rulari(df, epoci_planificate=3)
+    ra = r.set_index("method").loc["aimd"]
+    assert ra["divergenta"] and ra["oprita_nefinit"] and ra["nr_epoci"] == 3 and ra["epoci_completate_sansa"] == 0
+    pr = an.time_to_accuracy(df, r, prag=0.9)[0].set_index("method")
+    assert not pr.loc["aimd", "atins"] and pr.loc["aimd", "epoca_cenzurata"] == 4
+    assert pr.loc["aimd", "epoca_prima_atingere"] == 1
+    ar = an.aria_sub_curba(df, r=r).set_index("method")
+    assert ar.loc["aimd", "arie_medie"] == pytest.approx((0.75 + 0.8 + 0.95) / 3)
+
+
+def test_validator_congestion_doar_0_sau_1(tmp_path):
+    d = rulare()
+    d.loc[3, "congestion"] = 2
+    _scrie_digits(d, tmp_path / "a.csv")
+    erori, _ = an.valideaza_csv(tmp_path / "a.csv")
+    assert erori == [f"{tmp_path / 'a.csv'}: rand 5 (step=3), coloana congestion: trebuie sa fie 0 sau 1 "
+                     "(PLAN.md, D3), nu '2'"]
+    d = rulare().astype(object)
+    d.loc[4, "congestion"] = ""
+    _scrie_digits(d, tmp_path / "b.csv")
+    erori, _ = an.valideaza_csv(tmp_path / "b.csv")
+    assert len(erori) == 1 and "rand 6 (step=4), coloana congestion: celula goala" in erori[0]
+
+
+def test_lr_inainte_de_scadere_pe_rulare_facuta_de_mana():
+    # lr0 = 0.1; lr logat DUPA on_batch_end: congestii la step 0, 3, 6
+    # lr:    0.05* 0.06 0.07 | 0.035* 0.045 0.055 | 0.0275* 0.0375 0.0475
+    # inainte: step 0 -> lr0 = 0.1; step 3 -> 0.07; step 6 -> 0.055 -> medie 0.075
+    # dupa: (0.05 + 0.035 + 0.0275) / 3 = 0.0375; n 3, n_pasi 9, 1000 * 3 / 9 = 333.33
+    d = rulare(lr0=0.1)
+    d["lr"] = [0.05, 0.06, 0.07, 0.035, 0.045, 0.055, 0.0275, 0.0375, 0.0475]
+    d["congestion"] = [1, 0, 0, 1, 0, 0, 1, 0, 0]
+    d = d.sample(frac=1, random_state=0)                # ordinea randurilor nu conteaza (se sorteaza dupa step)
+    pr = an.congestii_per_rulare(d).loc[0]
+    assert pr["lr_mediu_congestie"] == pytest.approx(0.075)
+    assert pr["lr_mediu_dupa_congestie"] == pytest.approx(0.0375)
+    assert pr["n_congestii"] == 3 and pr["n_pasi"] == 9 and pr["congestii_la_1000_pasi"] == pytest.approx(1000 / 3)
+
+
+def test_familie_ablatie_separata_si_familia_principala_fara_variante():
+    # 3 seed-uri, un lr0. Final: constant 0.5; aimd 0.80, 0.82, 0.84; aimd_sigur 0.70, 0.71, 0.75
+    # principala: doar aimd vs constant (dif 0.30, 0.32, 0.34; exact p = 2/8 = 0.25); Holm m = 1 -> 0.25
+    #   (cu aimd_sigur in familie ar fi fost m = 2 -> 0.5)
+    # ablatie: aimd_sigur vs aimd (dif -0.10, -0.11, -0.09 -> p 0.25) si vs constant (0.20, 0.21, 0.25 -> 0.25);
+    #   Holm in familia de 2: 2 x 0.25 = 0.5 la ambele
+    df = df_din(*[rulare(method="constant", seed=s, val_acc=(0.4, 0.5)) for s in range(3)],
+                *[rulare(method="aimd", seed=s, val_acc=(0.4, v)) for s, v in enumerate((0.80, 0.82, 0.84))],
+                *[rulare(method="aimd_sigur", seed=s, val_acc=(0.4, v)) for s, v in enumerate((0.70, 0.71, 0.75))])
+    r = an.rulari(df)
+    t, _ = an.teste_statistice(r, "constant")
+    assert list(t.method) == ["aimd"] and t.loc[0, "p_wilcoxon"] == pytest.approx(0.25)
+    assert t.loc[0, "p_wilcoxon_holm"] == pytest.approx(0.25)
+    ab, _ = an.teste_statistice(r, "constant", familie="ablatie")
+    assert list(zip(ab.method.astype(str), ab.referinta, ab.tip_comparatie)) == \
+        [("aimd_sigur", "aimd", "vs parinte"), ("aimd_sigur", "constant", "vs referinta")]
+    assert ab["dif_medie"].tolist() == pytest.approx([-0.10, (0.20 + 0.21 + 0.25) / 3])
+    assert ab["p_wilcoxon"].tolist() == pytest.approx([0.25, 0.25])
+    assert ab["p_wilcoxon_holm"].tolist() == pytest.approx([0.5, 0.5])
+    assert set(ab.metoda_wilcoxon) == {"exact"} and ab["p_minim_posibil"].tolist() == pytest.approx([0.25, 0.25])
+    cols = list(ab.columns)
+    assert cols.index("tip_comparatie") == cols.index("referinta") + 1 and cols.index("w_stat") < cols.index("t_stat")
+    # referinta = parintele: o singura comparatie (vs parinte)
+    ab2, _ = an.teste_statistice(r, "aimd", familie="ablatie")
+    assert list(zip(ab2.method.astype(str), ab2.referinta)) == [("aimd_sigur", "aimd")]
+    # tuned (perechi pe seed): aceleasi valori, un singur lr0
+    abt, _ = an.teste_tuned_lr0(an.selectie_tuned_lr0(r), "constant", familie="ablatie")
+    assert abt["p_wilcoxon_holm"].tolist() == pytest.approx([0.5, 0.5])
