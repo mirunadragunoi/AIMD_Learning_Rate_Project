@@ -3,8 +3,9 @@
 # asa stiu daca schedulerele fac ce trebuie inainte sa le folosim pe cifar
 
 import os
+import random
 import sys
-import torch 
+import torch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from src.schedulers.congestion import AIMD, MIMD, AIAD, Reno, CUBIC, parametri_pe_pas
@@ -251,6 +252,66 @@ def test_parametri_pe_pas_minim_un_pas():
     # 0.09 / 45 = 0.002 si 1.0 * 45 = 45 de pasi
     assert abs(s.alpha - 0.002) < 1e-12
     assert s.cooldown == 45
+
+
+def test_zscore_putine_alarme_pe_zgomot():
+    # pe un loss care e doar zgomot gaussian detectorul zscore cu k = 3 trebuie sa dea foarte putine alarme
+    # asta e tot rostul lui: pragul se adapteaza la cat de zgomotos e loss ul
+    # pt o gaussiana peste 3 sigma sunt ~0.13% din valori, deci la 2000 de pasi ~3 alarme
+    s = AIMD(construieste_optimizer(), lr0 = 0.01, detector = "zscore", k = 3.0, cooldown = 0)
+
+    # zgomot gaussian cu medie 1.0 si sigma 0.05, cu seed fix ca sa fie acelasi la fiecare rulare
+    generator = random.Random(0)
+    _, evenimente = feed(s, [generator.gauss(1.0, 0.05) for _ in range(2000)])
+
+    # las o marja: cel mult 1% adica 20 de alarme din 2000
+    assert sum(evenimente) <= 20
+
+
+def test_zscore_spike_de_10_sigma_da_alarma():
+    # un spike de 10 sigma peste medie nu poate fi zgomot deci trebuie sa fie congestie
+    s = AIMD(construieste_optimizer(), lr0 = 0.01, detector = "zscore", k = 3.0, cooldown = 0)
+
+    # 500 de pasi de zgomot (medie 1.0, sigma 0.05) ca EMA ul si varianta sa se stabilizeze
+    generator = random.Random(0)
+    feed(s, [generator.gauss(1.0, 0.05) for _ in range(500)])
+
+    # 1.0 + 10 * 0.05 = 1.5
+    s.on_batch_end(1.5)
+
+    assert s.congestion_event()
+
+
+def test_confirmari_un_singur_spike_nu_ajunge():
+    # cu confirmari = 3 un singur batch prost nu trebuie sa scada lr ul, ca la cele 3 ACK uri duplicate din TCP Reno
+    s = AIMD(construieste_optimizer(), lr0 = 0.01, confirmari = 3, cooldown = 0)
+
+    feed(s, [1.0] * 100)
+
+    # un spike izolat apoi un pas normal care reseteaza contorul
+    _, evenimente = feed(s, [5.0, 1.0])
+    assert not any(evenimente)
+
+    # trei spike uri la rand: abia al treilea e congestie
+    _, evenimente = feed(s, [5.0, 5.0, 5.0])
+    assert evenimente == [False, False, True]
+
+
+def test_confirmari_nan_ramane_imediat():
+    # un NaN e explozie deci trebuie sa scada lr ul imediat, fara sa astepte confirmari si chiar in cooldown
+    s = AIMD(construieste_optimizer(), lr0 = 0.01, alpha = 0.001, beta = 0.5, confirmari = 3, cooldown = 50)
+
+    feed(s, [1.0] * 100)
+
+    # trei spike uri la rand pornesc cooldown ul
+    feed(s, [5.0, 5.0, 5.0])
+    lr_inainte = s.get_lr()
+
+    # NaN la pasul urmator, in cooldown si fara alte depasiri inainte
+    s.on_batch_end(float("nan"))
+
+    assert s.congestion_event()
+    assert abs(s.get_lr() - lr_inainte * 0.5) < 1e-9
 
 
 if __name__ == "__main__":
