@@ -7,3 +7,6 @@ __pycache__/
 .ipynb_checkpoints/
 
 .venv/
+
+# rulari brute de la analiza alarmelor (~10 MB, sunt pe Drive)
+rezultate/alarme/rulari/
