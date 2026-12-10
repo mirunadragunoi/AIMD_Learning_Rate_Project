@@ -91,6 +91,25 @@ class Scheduler:
 
 ## Rezultate pentru decizii (se completează pe parcurs)
 
+### LR range test – sentiment (10 dec, P4, candidați; lr_max neales)
+
+Setup: `python -m src.lr_range_test`, MLP temporar 384 → 256 → nr. clase, SGD (momentum 0.9, weight decay 5e-4), batch 64, seed 0, LR de la 1e-6 la 10 (exponențial), netezire EMA 0.98, oprire la NaN sau la loss netezit > 4 × minim.
+
+| Set | Pași | (1) minim loss netezit | (2) panta maximă | loss netezit: start / minim / maxim | oprit înainte de LR = 10? | Grafic |
+|---|---|---|---|---|---|---|
+| tweet | 376 (1 epocă) | 1.79 | 1.02 | 1.090 / 0.952 / 1.453 | nu | `rezultate/lr_range/tweet_s0.png` |
+| tweet | 1000 | 0.403 | 0.156 | 1.090 / 0.841 / 1.909 | nu | `rezultate/lr_range/tweet_s0_p1000.png` |
+| imdb | 351 (1 epocă) | 1.38 | 0.417 | 0.691 / 0.593 / 1.015 | nu | `rezultate/lr_range/imdb_s0.png` |
+| imdb | 1000 | 0.604 | 0.135 | 0.691 / 0.498 / 1.518 | nu | `rezultate/lr_range/imdb_s0_p1000.png` |
+
+- Niciuna dintre rulări nu a atins condiția de oprire (raport maxim / minim: 1.53–3.05 < 4); toate au mers până la LR = 10.
+- La 1000 de pași, ambii candidați ies mai mici decât la o epocă (tweet: 1.79 → 0.403 și 1.02 → 0.156; imdb: 1.38 → 0.604 și 0.417 → 0.135).
+- lr_max pentru sentiment: *(de ales de P4)*
+
+### LR range test – CIFAR-10
+
+- *(de rulat pe Colab)*
+
 <!-- B4: LR range test – valori candidate -->
 <!-- B5: rata de alarme false -->
 <!-- B6: reglarea cu buget egal -->
